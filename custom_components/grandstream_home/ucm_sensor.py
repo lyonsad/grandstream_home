@@ -411,6 +411,7 @@ def async_setup_ucm_sensors(
 
     @callback
     def add_dynamic() -> None:
+        seen.difference_update(coordinator.retired_extensions)
         entities = []
         for ext in coordinator.data["accounts"]:
             if ext in seen:

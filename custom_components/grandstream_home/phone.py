@@ -22,6 +22,7 @@ from .const import (
     CONF_DEVICE_TYPE,
     CONF_PASSWORD,
     CONF_PHONE_CONTROL,
+    CONF_PHONE_FINGERPRINT,
     CONF_PHONE_MAC,
     CONF_PHONE_PBX_ID,
     CONF_PRODUCT_MODEL,
@@ -39,6 +40,7 @@ from .phone_api import (
     async_get_model_info,
     base_url,
 )
+from .phone_provisioning import tls_policy
 from .phone_gxv import GXVClient, GXV_MODELS
 from .phone_inventory import VERIFIED_MODELS, account_ownership, phone_unique_id
 from .utils import decrypt_password
@@ -246,6 +248,10 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.model = entry.data[CONF_PRODUCT_MODEL]
         self.mac = entry.data[CONF_PHONE_MAC]
         self.gxv = self.model in GXV_MODELS
+        self.tls = tls_policy(
+            entry.data.get(CONF_VERIFY_SSL, True),
+            entry.data.get(CONF_PHONE_FINGERPRINT),
+        )
         self.api = (
             GXVClient(
                 session,
@@ -254,7 +260,7 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 decrypt_password(
                     entry.data[CONF_PASSWORD], entry.unique_id or entry.entry_id
                 ),
-                verify_ssl=entry.data.get(CONF_VERIFY_SSL, True),
+                verify_ssl=self.tls,
                 expected_mac=self.mac,
             )
             if self.gxv
@@ -265,7 +271,7 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 decrypt_password(
                     entry.data[CONF_PASSWORD], entry.unique_id or entry.entry_id
                 ),
-                verify_ssl=entry.data.get(CONF_VERIFY_SSL, True),
+                verify_ssl=self.tls,
                 takeover_window=120,
                 expected_mac=self.mac,
             )
@@ -324,7 +330,7 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 model = await async_get_model_info(
                     self.session,
                     self.api.host,
-                    verify_ssl=self.entry.data.get(CONF_VERIFY_SSL, True),
+                    verify_ssl=self.tls,
                 )
                 if str(model.get("model", "")).upper() != self.model:
                     raise InvalidAuth("handset model changed")

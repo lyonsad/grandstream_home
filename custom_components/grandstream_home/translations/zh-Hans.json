@@ -45,7 +45,13 @@
             "phone_wrong_device": "话机身份不匹配。",
             "phone_default_password": "请先设置非默认 Web 密码。",
             "phone_unverified_control": "该型号未验证控制功能，请关闭控制。",
-            "phone_connection": "无法读取话机 API，请检查 HTTPS、防火墙、证书和固件。"
+            "phone_connection": "无法读取话机 API，请检查 HTTPS、防火墙、证书和固件。",
+            "phone_invalid_fingerprint": "请输入有效的 SHA-256 十六进制指纹。",
+            "phone_password_policy": "密码须 16–32 位，包含大小写字母和数字；GXV 还需特殊字符。",
+            "phone_confirm_provisioning": "请确认操作。",
+            "phone_bootstrap_unsupported": "该固件/账户不支持直接初始化，请使用 Zero Config。",
+            "phone_user_exists": "用户已启用，请使用现有密码或明确允许替换。",
+            "phone_restricted_role": "未验证受限用户角色。"
         },
         "flow_title": "{name}",
         "step": {
@@ -157,12 +163,55 @@
                     "username": "话机 Web 用户名",
                     "password": "话机 Web 密码",
                     "verify_ssl": "验证 TLS 证书",
-                    "phone_control": "启用话机设置控制"
+                    "phone_control": "启用话机设置控制",
+                    "phone_fingerprint": "话机证书 SHA-256 指纹（可选）"
                 },
                 "data_description": {
                     "password": "重新配置且 IP、用户名和 TLS 设置不变时，可留空。",
                     "verify_ssl": "可信证书应启用，仅在受信任的隔离网络关闭。",
-                    "phone_control": "仅对已验证型号启用，不更改自动应答或集中配置。"
+                    "phone_control": "关闭：仅监控。开启：允许 Home Assistant 修改受支持的显示和声音设置。",
+                    "phone_fingerprint": "使用独立验证的证书指纹。证书变更后需重新配置。"
+                }
+            },
+            "phone_enrollment": {
+                "title": "话机注册",
+                "description": "选择注册方式。建议使用现有用户凭据或通过 UCM 配置。直接管理员初始化是实验性功能。",
+                "data": {
+                    "phone_enrollment_mode": "注册方式"
+                }
+            },
+            "phone_zero_config": {
+                "title": "通过 Zero Config 配置受限用户",
+                "description": "在 UCM 中编辑 {model}（{host}）这一台话机，确认型号与 MAC。设置 P8469=1 并将 P196 设置为下方密码。不要更改 P2 或 SIP 设置。保存并仅更新此设备。完成后确认验证用户登录。",
+                "data": {
+                    "new_user_password": "生成的用户密码",
+                    "verify_ssl": "验证 TLS 证书",
+                    "phone_fingerprint": "SHA-256 证书指纹（可选）",
+                    "confirm_user_provisioning": "确认已完成此设备配置"
+                },
+                "data_description": {
+                    "verify_ssl": "验证话机 HTTPS 证书，或使用独立确认的证书指纹。",
+                    "phone_fingerprint": "独立验证的 SHA-256 证书指纹（可选）。",
+                    "confirm_user_provisioning": "话机配置完成后确认，仅验证受限用户登录。"
+                }
+            },
+            "phone_admin_bootstrap": {
+                "title": "临时管理员初始化（实验性）",
+                "description": "仅对 {model}（{host}）支持的固件使用临时管理员密码。须验证证书或指纹。仅一次更新 P8469 和 P196，不保存管理员密码，不修改 P2。",
+                "data": {
+                    "temporary_admin_password": "现有管理员密码（不保存）",
+                    "new_user_password": "新用户密码（请保留）",
+                    "phone_fingerprint": "SHA-256 证书指纹（可选）",
+                    "replace_existing_user": "明确允许替换已启用的用户密码",
+                    "confirm_user_provisioning": "授权仅一次修改上述两项设置"
+                }
+            },
+            "phone_bootstrap_verify": {
+                "title": "验证受限用户",
+                "description": "配置结果：{result}。不再写入配置，仅验证 user 登录。请保持 UCM 模板一致。",
+                "data": {
+                    "new_user_password": "用户密码",
+                    "confirm_user_provisioning": "验证用户登录"
                 }
             }
         }

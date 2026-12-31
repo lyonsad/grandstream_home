@@ -111,6 +111,10 @@ class SessionTakenOver(GrandstreamError):
     """The session ended moments after it was last used: another login took it."""
 
 
+class BootstrapUncertain(GrandstreamError):
+    """A credential-change request was sent, but outcome is uncertain."""
+
+
 class _SessionExpired(Exception):
     """Internal: the request needs a fresh login."""
 
@@ -161,7 +165,7 @@ async def async_get_model_info(
     host: str,
     timeout: aiohttp.ClientTimeout = DEFAULT_TIMEOUT,
     *,
-    verify_ssl: bool = True,
+    verify_ssl: bool | aiohttp.Fingerprint = True,
 ) -> dict[str, Any]:
     """Fetch the handset's model definition. No login needed.
 
@@ -199,7 +203,7 @@ class GrandstreamClient:
         password: str,
         timeout: aiohttp.ClientTimeout = DEFAULT_TIMEOUT,
         *,
-        verify_ssl: bool = True,
+        verify_ssl: bool | aiohttp.Fingerprint = True,
         takeover_window: float | None = None,
         expected_mac: str | None = None,
         clock: Callable[[], float] | None = None,
@@ -352,6 +356,61 @@ class GrandstreamClient:
         rejected = [k for k, v in values.items() if current.get(k) != v]
         if rejected:
             raise WriteRejected(rejected)
+
+    async def async_bootstrap_restricted_user(
+        self, *, model: str, password: str, replace_enabled: bool
+    ) -> None:
+        """One-time ADMIN operation, separate from routine settings controls.
+
+        The two P-values are verified in the vendor templates. We never read
+        either password back, never retry this request, and depend on an
+        independently authenticated restricted-user read to verify success.
+        This method deliberately cannot change the admin password or any
+        other setting, and only works with an authenticated exact supported
+        firmware on verified or explicitly pinned TLS.
+        """
+        from .phone_provisioning import (
+            DIRECT_BOOTSTRAP,
+            USER_ACCESS,
+            USER_PASSWORD,
+            valid_new_password,
+        )
+
+        info = self.login_info
+        if (
+            not info
+            or self._username != ROLE_ADMIN
+            or info.role != ROLE_ADMIN
+            or info.default_password
+            or not self._expected_mac
+            or normalize_mac(info.mac) != self._expected_mac
+            or self._verify_ssl is False
+            or info.firmware not in DIRECT_BOOTSTRAP.get(model, ())
+            or not valid_new_password(model, password)
+        ):
+            raise CannotConnect("Restricted account bootstrap is unavailable")
+        # Read only the non-secret access flag. Never request P196 or P2.
+        access = (await self.async_get_values([USER_ACCESS])).get(USER_ACCESS)
+        if access not in {"0", "1"}:
+            raise CannotConnect("Cannot verify existing user web access")
+        if access == "1" and not replace_enabled:
+            raise PermissionDenied("User access is already enabled")
+        # A transport failure is ambiguous. Caller must enter verification,
+        # not retry the write or try any other credential automatically.
+        try:
+            reply = await self._request(
+                "PUT",
+                "/cgi-bin/config_update",
+                json_body={
+                    "alias": {},
+                    "pvalue": {USER_ACCESS: "1", USER_PASSWORD: password},
+                },
+                retry=False,
+            )
+        except (GrandstreamError, _SessionExpired):
+            raise BootstrapUncertain("User account change not confirmed") from None
+        if not isinstance(reply, dict) or reply.get("response") != "success":
+            raise BootstrapUncertain("User account change not confirmed")
 
     # ---- status ----------------------------------------------------------- #
 

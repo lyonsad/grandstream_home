@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from copy import deepcopy
 from datetime import timedelta
 from time import monotonic
@@ -14,7 +15,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.aiohttp_client import (
     async_create_clientsession,
     async_get_clientsession,
@@ -76,6 +77,10 @@ class UCMCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._phone_inventory: list[dict] | None = None
         self._next_phone_poll = 0.0
         self._offered_phones: set[str] = set()
+        self._missing_extensions: dict[str, int] = {}
+        self.retired_extensions: set[str] = set()
+        self._inventory_checked_at: float | None = None
+        self._inventory_extensions: set[str] = set()
         self.call_lock = asyncio.Lock()
         self.closing = False
         self.snmp: UCMSNMPClient | None = None
@@ -164,6 +169,102 @@ class UCMCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name = self.extension_name(extension, row)
             if device is not None and device.name != name:
                 registry.async_update_device(device.id, name=name)
+
+    def _extension_from_device(self, device) -> str | None:
+        """Accept only this config entry's own PBX extension device identity."""
+        if hasattr(device, "config_entry_id"):
+            if device.config_entry_id != self.entry.entry_id:
+                return None
+        elif device.config_entries != {self.entry.entry_id}:
+            return None
+        prefix = f"{self.entry.unique_id or self.entry.entry_id}_extension_"
+        if len(device.identifiers) != 1:
+            return None
+        domain, identifier = next(iter(device.identifiers))
+        if domain != DOMAIN or not identifier.startswith(prefix):
+            return None
+        extension = identifier[len(prefix) :]
+        return extension if re.fullmatch(r"[0-9]{1,16}", extension) else None
+
+    def _owned_extension_entities(self, device, extension: str):
+        """Never remove a registry device containing unrelated entities."""
+        registry = er.async_get(self.hass)
+        rows = er.async_entries_for_device(
+            registry, device.id, include_disabled_entities=True
+        )
+        prefix = f"{self.entry.unique_id or self.entry.entry_id}_extension_{extension}_"
+        suffixes = {
+            "status",
+            "newmsg",
+            "urgmsg",
+            "oldmsg",
+            "registered",
+            "ringing",
+            "in_call",
+        }
+        if any(
+            row.config_entry_id != self.entry.entry_id
+            or row.platform != DOMAIN
+            or not row.unique_id.startswith(prefix)
+            or row.unique_id[len(prefix) :] not in suffixes
+            for row in rows
+        ):
+            return None
+        return rows
+
+    @callback
+    def _reconcile_extension_inventory(self, accounts: dict[str, dict]) -> None:
+        """Retire deleted extensions only after two complete, non-empty inventories.
+
+        Unavailable but configured extensions remain. Missing/duplicate/malformed,
+        empty, or denied inventories never cause automatic deletion. The guard
+        also preserves devices containing entities from another integration.
+        """
+        if self.api.accounts_inventory_complete is not True or not accounts:
+            self._inventory_checked_at = None
+            self._missing_extensions.clear()
+            return
+        self._inventory_checked_at = monotonic()
+        self._inventory_extensions = set(accounts)
+        self.retired_extensions.difference_update(accounts)
+        registry = dr.async_get(self.hass)
+        known = set()
+        for device in dr.async_entries_for_config_entry(registry, self.entry.entry_id):
+            ext = self._extension_from_device(device)
+            if not ext:
+                continue
+            known.add(ext)
+            if ext in accounts:
+                self._missing_extensions.pop(ext, None)
+                continue
+            self._missing_extensions[ext] = self._missing_extensions.get(ext, 0) + 1
+            if self._missing_extensions[ext] < 2:
+                continue
+            rows = self._owned_extension_entities(device, ext)
+            if rows is None:
+                continue
+            entity_registry = er.async_get(self.hass)
+            for row in rows:
+                entity_registry.async_remove(row.entity_id)
+            registry.async_remove_device(device.id)
+            self.retired_extensions.add(ext)
+            self._missing_extensions.pop(ext, None)
+        self._missing_extensions = {
+            ext: n for ext, n in self._missing_extensions.items() if ext in known
+        }
+
+    @callback
+    def can_remove_extension(self, device) -> bool:
+        """Allow HA's Delete action only for a freshly confirmed absent extension."""
+        ext = self._extension_from_device(device)
+        return bool(
+            ext
+            and self.last_update_success
+            and self._inventory_checked_at is not None
+            and monotonic() - self._inventory_checked_at < 90
+            and ext not in self._inventory_extensions
+            and self._owned_extension_entities(device, ext) is not None
+        )
 
     @callback
     def _with_push(
@@ -303,13 +404,19 @@ class UCMCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             health = await self.api.health()
             accounts = await self.api.accounts()
         except UCMAuthError as err:
+            self._missing_extensions.clear()
+            self._inventory_checked_at = None
             raise ConfigEntryAuthFailed("PBX rejected API credentials") from err
         except UCMError as err:
+            self._missing_extensions.clear()
+            self._inventory_checked_at = None
             raise UpdateFailed(str(err)) from err
         if (
             self.entry.unique_id
             != f"ucm_{str(health.get('serial-number', '')).strip().lower()}"
         ):
+            self._missing_extensions.clear()
+            self._inventory_checked_at = None
             raise UpdateFailed("PBX identity differs from configured device")
         result: dict[str, Any] = {
             "health": health,
@@ -357,6 +464,7 @@ class UCMCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._phone_inventory = None
                     self._optional_error("phone_inventory", str(err))
             result["phone_inventory"] = self._phone_inventory
+        self._reconcile_extension_inventory(result["accounts"])
         self._refresh_extension_names(result["accounts"])
         self._polled = result
         return self._with_push(result, started=started)
@@ -385,6 +493,7 @@ async def async_setup_ucm(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             coordinator.snmp.close()
         await api.close()
         raise
+
     # Discovery never logs in to the phones or pushes settings. Config flow
     # explicitly asks the user to enroll each physical handset.
     @callback
@@ -398,17 +507,21 @@ async def async_setup_ucm(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             if mac in coordinator._offered_phones:
                 continue
             coordinator._offered_phones.add(mac)
-            if any(e.unique_id == phone_unique_id(mac)
-                   for e in hass.config_entries.async_entries(DOMAIN)):
+            if any(
+                e.unique_id == phone_unique_id(mac)
+                for e in hass.config_entries.async_entries(DOMAIN)
+            ):
                 continue
             entry.async_create_background_task(
                 hass,
                 hass.config_entries.flow.async_init(
-                    DOMAIN, context={"source": "integration_discovery"},
+                    DOMAIN,
+                    context={"source": "integration_discovery"},
                     data={**row, "pbx_id": entry.entry_id},
                 ),
                 "Discover Grandstream handset",
             )
+
     entry.async_on_unload(coordinator.async_add_listener(offer_phones))
     offer_phones()
     return True

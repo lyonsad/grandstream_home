@@ -45,7 +45,13 @@
             "phone_wrong_device": "Handset identity differs from discovery or the existing entry.",
             "phone_default_password": "Set a non-default handset web password before enrolling.",
             "phone_unverified_control": "This model does not have validated settings controls. Turn controls off to try read-only monitoring.",
-            "phone_connection": "The handset API could not be read. Check its IP, HTTPS firewall rule, certificate and firmware compatibility."
+            "phone_connection": "The handset API could not be read. Check its IP, HTTPS firewall rule, certificate and firmware compatibility.",
+            "phone_invalid_fingerprint": "Enter the 64 hexadecimal digits of a SHA-256 certificate fingerprint, or leave it blank.",
+            "phone_password_policy": "Use 16–32 characters with upper/lowercase letters and digits; GXV also requires a special character (!@#%).",
+            "phone_confirm_provisioning": "Confirm the indicated action before continuing.",
+            "phone_bootstrap_unsupported": "This direct bootstrap is not supported on the authenticated model, firmware or role. Use guided Zero Config instead.",
+            "phone_user_exists": "User access is already enabled; use its existing password or explicitly authorize replacing it.",
+            "phone_restricted_role": "The login did not verify a restricted user role. No admin credential was saved."
         },
         "flow_title": "{name}",
         "step": {
@@ -161,12 +167,55 @@
                     "username": "Handset web username",
                     "password": "Handset web password",
                     "verify_ssl": "Verify TLS certificate",
-                    "phone_control": "Enable handset settings controls"
+                    "phone_control": "Allow handset settings changes",
+                    "phone_fingerprint": "SHA-256 handset certificate fingerprint (optional)"
                 },
                 "data_description": {
                     "password": "Leave blank on reconfigure only if IP, username and TLS setting are unchanged.",
-                    "verify_ssl": "Keep enabled for trusted certificates. Disable only on a trusted isolated LAN.",
-                    "phone_control": "Opt in to runtime settings changes on supported models. Do not enable until monitoring works. No auto-answer or provisioning changes."
+                    "verify_ssl": "Verify the phone’s HTTPS certificate. Leave on unless using an independently verified certificate fingerprint or a trusted, isolated network.",
+                    "phone_control": "Off = read-only monitoring. On = allow supported display and sound settings to be changed by Home Assistant.",
+                    "phone_fingerprint": "Use a fingerprint obtained independently from the handset certificate. This pins the certificate instead of CA validation. A changed certificate requires reconfiguration."
+                }
+            },
+            "phone_enrollment": {
+                "title": "Handset enrollment",
+                "description": "Choose how to enroll the discovered handset. Existing credentials are the default. Guided UCM provisioning avoids retaining administrator passwords. Direct bootstrap is explicitly experimental and limited to tested API families.",
+                "data": {
+                    "phone_enrollment_mode": "Enrollment method"
+                }
+            },
+            "phone_zero_config": {
+                "title": "Provision restricted web access in Zero Config",
+                "description": "For {model} at {host}, open UCM Device Management → Zero Config → Edit this individual phone → Advanced Settings → Modify Custom Settings. Verify the device's MAC and use the exact model template. Set P8469 to 1 (enable user web access) and P196 to the password below (reveal/copy the field). Do not change P2 or any SIP settings. Save and Update only this phone. If its fixed user account already has a password, use existing-credential enrollment instead unless you intend to replace it. Confirm after provisioning finishes.",
+                "data": {
+                    "new_user_password": "Generated restricted-user password (reveal and copy to UCM)",
+                    "verify_ssl": "Verify TLS certificate",
+                    "phone_fingerprint": "SHA-256 certificate fingerprint (optional)",
+                    "confirm_user_provisioning": "I applied these settings to this phone and want to verify user login"
+                },
+                "data_description": {
+                    "verify_ssl": "Validate the handset’s HTTPS certificate. Use a trusted certificate or independently verified fingerprint.",
+                    "phone_fingerprint": "Optional SHA-256 certificate pin, obtained independently from the handset.",
+                    "confirm_user_provisioning": "Confirm after the individual phone has finished provisioning; HA will only verify the restricted login."
+                }
+            },
+            "phone_admin_bootstrap": {
+                "title": "Temporary administrator bootstrap (experimental)",
+                "description": "For {model} at {host}, enter the phone's existing admin password (including one copied from your UCM, if you already manage it there). HA will validate identity, exact supported firmware and TLS, then submit only P8469 and P196 once. This changes the fixed user account, not the admin password. Use a trusted certificate or independently obtained SHA-256 fingerprint. Keep the corresponding per-device Zero Config settings synchronized. Do not use this to reset active credentials without approval.",
+                "data": {
+                    "temporary_admin_password": "Existing handset admin password (temporary; not stored)",
+                    "new_user_password": "New generated user password (reveal/copy and retain before applying)",
+                    "phone_fingerprint": "SHA-256 certificate fingerprint (optional)",
+                    "replace_existing_user": "Also replace the existing user password if user access is already enabled",
+                    "confirm_user_provisioning": "I authorize these two handset settings to be changed once"
+                }
+            },
+            "phone_bootstrap_verify": {
+                "title": "Verify new restricted user",
+                "description": "Credential change result: {result}. No further writes will be made. Use the password shown below to verify the restricted user login once; if verification fails, check the phone and UCM template rather than trying administrator credentials. Only the verified restricted credential is saved. Keep the new password in the per-device Zero Config template to prevent a future overwrite.",
+                "data": {
+                    "new_user_password": "Restricted user password",
+                    "confirm_user_provisioning": "Verify this restricted user login"
                 }
             }
         }

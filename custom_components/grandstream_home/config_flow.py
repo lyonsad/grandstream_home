@@ -61,7 +61,14 @@ from .const import (
 )
 from .error import GrandstreamError, GrandstreamHAControlDisabledError
 from .ucm_api import UCMClient, UCMError
-from .phone_config import discover_phone, phone_auth
+from .phone_config import (
+    discover_phone,
+    phone_auth,
+    phone_enrollment,
+    phone_zero_config,
+    phone_admin_bootstrap,
+    phone_bootstrap_verify,
+)
 from .ucm_snmp import UCMSNMPClient, UCMSNMPError
 from .utils import (
     decrypt_password,
@@ -182,6 +189,18 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_phone_auth(self, user_input=None):
         return await phone_auth(self, user_input)
 
+    async def async_step_phone_enrollment(self, user_input=None):
+        return await phone_enrollment(self, user_input)
+
+    async def async_step_phone_zero_config(self, user_input=None):
+        return await phone_zero_config(self, user_input)
+
+    async def async_step_phone_admin_bootstrap(self, user_input=None):
+        return await phone_admin_bootstrap(self, user_input)
+
+    async def async_step_phone_bootstrap_verify(self, user_input=None):
+        return await phone_bootstrap_verify(self, user_input)
+
     async def async_step_ucm_auth(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
@@ -280,7 +299,9 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             CONF_UCM_CALL_CONTROL, False
                         ),
                         CONF_UCM_PUSH: user_input.get(CONF_UCM_PUSH, False),
-                        CONF_UCM_DISCOVER_PHONES: user_input.get(CONF_UCM_DISCOVER_PHONES, True),
+                        CONF_UCM_DISCOVER_PHONES: user_input.get(
+                            CONF_UCM_DISCOVER_PHONES, True
+                        ),
                     }
                     if self.source == config_entries.SOURCE_REAUTH:
                         data.update(
@@ -300,7 +321,9 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             CONF_UCM_CALL_CONTROL, False
                         )
                         data[CONF_UCM_PUSH] = current.get(CONF_UCM_PUSH, False)
-                        data[CONF_UCM_DISCOVER_PHONES] = current.get(CONF_UCM_DISCOVER_PHONES, True)
+                        data[CONF_UCM_DISCOVER_PHONES] = current.get(
+                            CONF_UCM_DISCOVER_PHONES, True
+                        )
                     elif user_input.get(CONF_UCM_SNMP):
                         snmp_user = user_input.get(CONF_UCM_SNMP_USER, "").strip()
                         reuse_snmp = (
@@ -430,7 +453,8 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_UCM_PUSH, default=value(CONF_UCM_PUSH, False)
                     ): cv.boolean,
                     vol.Optional(
-                        CONF_UCM_DISCOVER_PHONES, default=value(CONF_UCM_DISCOVER_PHONES, True)
+                        CONF_UCM_DISCOVER_PHONES,
+                        default=value(CONF_UCM_DISCOVER_PHONES, True),
                     ): cv.boolean,
                     vol.Optional(
                         CONF_UCM_SNMP, default=value(CONF_UCM_SNMP, False)

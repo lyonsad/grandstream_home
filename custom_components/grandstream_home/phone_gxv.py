@@ -62,7 +62,7 @@ class GXVClient:
         username: str,
         password: str,
         *,
-        verify_ssl: bool,
+        verify_ssl: bool | aiohttp.Fingerprint,
         expected_mac: str,
     ):
         self.session, self.host = session, host

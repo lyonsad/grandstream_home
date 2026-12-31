@@ -41,6 +41,7 @@ def fake_api():
     api.system.return_value = SYSTEM
     api.health.return_value = HEALTH
     api.accounts.return_value = ACCOUNTS
+    api.accounts_inventory_complete = True
     api.trunks.return_value = [{"trunk_index": 6, "trunk_name": "Synthetic"}]
     api.analog_trunks.return_value = []
     api.zero_config_phones.return_value = []
@@ -627,4 +628,67 @@ async def test_zero_config_permission_denial_keeps_existing_monitoring(local_has
     assert data["trunks"][0]["trunk_name"] == "Synthetic"
     await coordinator._async_update_data()
     assert api.zero_config_phones.await_count == 1
+    await coordinator.async_shutdown()
+
+
+@pytest.mark.asyncio
+async def test_deleted_extension_retires_only_after_two_complete_polls(local_hass):
+    from homeassistant.helpers import entity_registry as er
+    from custom_components.grandstream_home import async_remove_config_entry_device
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="PBX",
+        unique_id="ucm_synthetic",
+        data={"device_type": "UCM", "host": "192.0.2.1"},
+    )
+    entry.add_to_hass(local_hass)
+    api = fake_api()
+    coordinator = UCMCoordinator(local_hass, entry, api)
+    entry.runtime_data = {"ucm": coordinator}
+    registry = dr.async_get(local_hass)
+    entities = er.async_get(local_hass)
+    parent = registry.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(DOMAIN, entry.unique_id)}
+    )
+    old = registry.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={coordinator.extension_identifier("1018")},
+        name="Deleted test extension",
+        via_device_id=parent.id,
+    )
+    offline = registry.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={coordinator.extension_identifier("1001")},
+        name="Offline extension",
+        via_device_id=parent.id,
+    )
+    row = entities.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "ucm_synthetic_extension_1018_status",
+        config_entry=entry,
+        device_id=old.id,
+        suggested_object_id="test_ext_1018",
+    )
+    accounts = {"1001": {"extension": "1001", "status": "Unavailable"}}
+    coordinator._reconcile_extension_inventory(accounts)
+    assert registry.async_get(old.id) is not None
+    assert await async_remove_config_entry_device(local_hass, entry, old)
+    assert not await async_remove_config_entry_device(local_hass, entry, offline)
+    api.accounts_inventory_complete = False
+    coordinator._reconcile_extension_inventory(accounts)
+    assert registry.async_get(old.id) is not None
+    api.accounts_inventory_complete = True
+    coordinator._reconcile_extension_inventory(accounts)
+    assert registry.async_get(old.id) is not None
+    coordinator._reconcile_extension_inventory(accounts)
+    assert registry.async_get(old.id) is None
+    assert entities.async_get(row.entity_id) is None
+    assert registry.async_get(offline.id) is not None
+    assert coordinator.retired_extensions == {"1018"}
+    coordinator._reconcile_extension_inventory(
+        {**accounts, "1018": {"extension": "1018"}}
+    )
+    assert not coordinator.retired_extensions
     await coordinator.async_shutdown()

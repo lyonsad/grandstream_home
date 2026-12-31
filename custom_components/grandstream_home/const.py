@@ -45,6 +45,7 @@ CONF_UCM_DISCOVER_PHONES = "ucm_discover_phones"
 CONF_PHONE_MAC = "phone_mac"
 CONF_PHONE_PBX_ID = "phone_pbx_id"
 CONF_PHONE_CONTROL = "phone_control"
+CONF_PHONE_FINGERPRINT = "phone_fingerprint"
 DEFAULT_UCM_PORT = 8089
 CONF_UCM_CALL_CONTROL = "ucm_call_control"
 CONF_UCM_PUSH = "ucm_push"

@@ -345,7 +345,11 @@ def _extract_mac_address(api: Any) -> str:
 
 
 async def _handle_existing_device(
-    hass: HomeAssistant, config_entry_id: str, unique_id: str, name: str, device_type: str
+    hass: HomeAssistant,
+    config_entry_id: str,
+    unique_id: str,
+    name: str,
+    device_type: str,
 ) -> None:
     """Check and update existing device if found."""
     device_registry = dr.async_get(hass)
@@ -946,4 +950,19 @@ async def _set_data_receiver(
         command_webhook_url,
     )
 
+    return True
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: GrandstreamConfigEntry, device
+) -> bool:
+    """Permit removing stale logical extensions, never active PBX/phone devices."""
+    if entry.data.get(CONF_DEVICE_TYPE) != DEVICE_TYPE_UCM:
+        return False
+    coordinator = (getattr(entry, "runtime_data", None) or {}).get("ucm")
+    if not coordinator or not coordinator.can_remove_extension(device):
+        return False
+    extension = coordinator._extension_from_device(device)
+    if extension:
+        coordinator.retired_extensions.add(extension)
     return True
