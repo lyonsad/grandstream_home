@@ -38,7 +38,14 @@
             "ucm_unsupported_action": "PBX firmware does not support a required API action. See Home Assistant logs for the action.",
             "ucm_busy": "The PBX reports that it is busy or requests are too frequent. Wait at least a minute before retrying.",
             "ucm_api_error": "The PBX returned an unexpected API error. See Home Assistant logs for the action and numeric status.",
-            "ucm_invalid_response": "The PBX returned invalid or unexpected API data. Check the API endpoint and firmware. See Home Assistant logs."
+            "ucm_invalid_response": "The PBX returned invalid or unexpected API data. Check the API endpoint and firmware. See Home Assistant logs.",
+            "phone_invalid_auth": "Handset rejected login or web access is disabled. Check the user account and password.",
+            "phone_locked": "Handset account is locked. Wait for the lockout to clear before trying again.",
+            "phone_unsupported": "This device did not report a compatible Grandstream handset model.",
+            "phone_wrong_device": "Handset identity differs from discovery or the existing entry.",
+            "phone_default_password": "Set a non-default handset web password before enrolling.",
+            "phone_unverified_control": "This model does not have validated settings controls. Turn controls off to try read-only monitoring.",
+            "phone_connection": "The handset API could not be read. Check its IP, HTTPS firewall rule, certificate and firmware compatibility."
         },
         "flow_title": "{name}",
         "step": {
@@ -111,7 +118,7 @@
                     "name": "Device Name"
                 },
                 "data_description": {
-                    "device_type": "GDS (access), GSC (door station), GNS (storage), or UCM (PBX)",
+                    "device_type": "GDS (access), GSC (door station), GNS (storage), UCM (PBX), or PHONE (handset)",
                     "host": "IP address or hostname of the device",
                     "name": "Friendly name for the device"
                 },
@@ -133,7 +140,8 @@
                     "ucm_snmp_user": "SNMPv3 username",
                     "ucm_snmp_auth": "SNMPv3 authentication passphrase",
                     "ucm_snmp_priv": "SNMPv3 privacy passphrase",
-                    "ucm_push": "Enable experimental live PBX event monitoring"
+                    "ucm_push": "Enable experimental live PBX event monitoring",
+                    "ucm_discover_phones": "Discover handsets from Zero Config"
                 },
                 "data_description": {
                     "password": "Leave blank on reconfigure to retain the stored password if the PBX address, port, account and TLS setting are unchanged. Enter a password for initial setup, reauthentication or connection changes.",
@@ -141,7 +149,24 @@
                     "ucm_call_control": "Allow explicitly targeted local call initiation and transfer. Does not change incoming call handling.",
                     "ucm_snmp_auth": "SHA authentication passphrase (8 or more characters). Leave blank on reconfigure to retain existing value.",
                     "ucm_snmp_priv": "AES-128 privacy passphrase (8 or more characters). Leave blank on reconfigure to retain existing value.",
-                    "ucm_push": "Optional WebSocket notifications; HTTP polling continues if unavailable. Disable until tested on your firmware."
+                    "ucm_push": "Optional WebSocket notifications; HTTP polling continues if unavailable. Disable until tested on your firmware.",
+                    "ucm_discover_phones": "Read inventory only. Offers discovered phones for manual enrollment; never changes phone or PBX configuration."
+                }
+            },
+            "phone_auth": {
+                "title": "Grandstream handset",
+                "description": "Enroll the phone with its own local web account. Prefer user rather than admin. Polling only: no Action URLs or provisioning changes. WP826, GRP2602P and GRP2612P have reference-tested controls; other models are experimental monitoring-only. GXV34xx firmware 1.0.5.35+ uses the documented read-only API (requires UCM discovery); enter its configured API username.",
+                "data": {
+                    "host": "Handset IP address",
+                    "username": "Handset web username",
+                    "password": "Handset web password",
+                    "verify_ssl": "Verify TLS certificate",
+                    "phone_control": "Enable handset settings controls"
+                },
+                "data_description": {
+                    "password": "Leave blank on reconfigure only if IP, username and TLS setting are unchanged.",
+                    "verify_ssl": "Keep enabled for trusted certificates. Disable only on a trusted isolated LAN.",
+                    "phone_control": "Opt in to runtime settings changes on supported models. Do not enable until monitoring works. No auto-answer or provisioning changes."
                 }
             }
         }

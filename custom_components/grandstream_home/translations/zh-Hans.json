@@ -38,7 +38,14 @@
             "ucm_unsupported_action": "PBX 固件不支持所需的 API 操作。请参阅 Home Assistant 日志。",
             "ucm_busy": "PBX 正忙或请求过于频繁。请至少等待一分钟后重试。",
             "ucm_api_error": "PBX 返回意外 API 错误。请参阅 Home Assistant 日志中的操作及状态码。",
-            "ucm_invalid_response": "PBX 返回无效或意外的 API 数据。请检查 API 端点和固件，并参阅 Home Assistant 日志。"
+            "ucm_invalid_response": "PBX 返回无效或意外的 API 数据。请检查 API 端点和固件，并参阅 Home Assistant 日志。",
+            "phone_invalid_auth": "话机身份验证失败。",
+            "phone_locked": "话机账户已锁定，请等待解锁。",
+            "phone_unsupported": "不兼容的话机型号。",
+            "phone_wrong_device": "话机身份不匹配。",
+            "phone_default_password": "请先设置非默认 Web 密码。",
+            "phone_unverified_control": "该型号未验证控制功能，请关闭控制。",
+            "phone_connection": "无法读取话机 API，请检查 HTTPS、防火墙、证书和固件。"
         },
         "flow_title": "{name}",
         "step": {
@@ -111,7 +118,7 @@
                     "name": "设备名称"
                 },
                 "data_description": {
-                    "device_type": "GDS（门禁）、GSC（门口机）、GNS（网络存储）或 UCM（电话交换机）",
+                    "device_type": "GDS（门禁）、GSC（门口机）、GNS（网络存储）、UCM（电话交换机）或 PHONE（话机）",
                     "host": "设备的IP地址或主机名",
                     "name": "设备的友好名称"
                 },
@@ -133,11 +140,29 @@
                     "ucm_snmp_user": "SNMPv3 用户名",
                     "ucm_snmp_auth": "SNMPv3 认证密码",
                     "ucm_snmp_priv": "SNMPv3 加密密码",
-                    "ucm_push": "启用实验性 PBX 实时事件监控"
+                    "ucm_push": "启用实验性 PBX 实时事件监控",
+                    "ucm_discover_phones": "通过 Zero Config 发现话机"
                 },
                 "data_description": {
                     "password": "重新配置时，如果 PBX 地址、端口、账户及 TLS 设置不变，可留空以保留原密码。初次设置、重新验证或连接信息变更时请输入密码。",
-                    "ucm_push": "可选 WebSocket 通知；不可用时继续轮询。"
+                    "ucm_push": "可选 WebSocket 通知；不可用时继续轮询。",
+                    "ucm_discover_phones": "只读取设备列表，手动添加话机，不更改配置。"
+                }
+            },
+            "phone_auth": {
+                "title": "Grandstream 话机",
+                "description": "使用话机自身的 Web 账户，建议使用 user。仅轮询，不修改配置或事件 URL。未经验证的型号仅支持实验性监控。 GXV34xx 固件 1.0.5.35+ 使用只读 API，需通过 UCM 发现。",
+                "data": {
+                    "host": "话机 IP 地址",
+                    "username": "话机 Web 用户名",
+                    "password": "话机 Web 密码",
+                    "verify_ssl": "验证 TLS 证书",
+                    "phone_control": "启用话机设置控制"
+                },
+                "data_description": {
+                    "password": "重新配置且 IP、用户名和 TLS 设置不变时，可留空。",
+                    "verify_ssl": "可信证书应启用，仅在受信任的隔离网络关闭。",
+                    "phone_control": "仅对已验证型号启用，不更改自动应答或集中配置。"
                 }
             }
         }

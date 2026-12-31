@@ -248,6 +248,32 @@ class UCMClient:
             page += 1
         raise UCMError(f"{action} exceeded pagination limit")
 
+    async def zero_config_phones(self) -> list[dict[str, Any]]:
+        """Read the Zero Config inventory (available on tested UCM firmware)."""
+        from .phone_inventory import normalize_inventory
+
+        items = []
+        for page in range(1, 101):
+            fields = {} if page == 1 else {"page": str(page)}
+            response = await self._query("listZeroConfig", **fields)
+            if not isinstance(response, dict):
+                raise UCMError("Zero Config returned an invalid response")
+            lists = [value for value in response.values() if isinstance(value, list)]
+            if len(lists) != 1 or not all(isinstance(row, dict) for row in lists[0]):
+                raise UCMError("Zero Config returned an unrecognized inventory")
+            items.extend(lists[0])
+            try:
+                pages = int(response.get("total_page", 1))
+            except (TypeError, ValueError):
+                raise UCMError("Zero Config returned invalid pagination") from None
+            if not 0 <= pages <= 100:
+                raise UCMError("Zero Config returned invalid pagination")
+            if page >= pages:
+                return normalize_inventory(items)
+            if not lists[0]:
+                raise UCMError("Zero Config returned incomplete pagination")
+        raise UCMError("Zero Config exceeded pagination limit")
+
     async def accounts(self) -> list[dict[str, Any]]:
         """Read only allowlisted extension fields from the account inventory.
 

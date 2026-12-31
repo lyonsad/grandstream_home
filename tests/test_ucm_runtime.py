@@ -43,6 +43,7 @@ def fake_api():
     api.accounts.return_value = ACCOUNTS
     api.trunks.return_value = [{"trunk_index": 6, "trunk_name": "Synthetic"}]
     api.analog_trunks.return_value = []
+    api.zero_config_phones.return_value = []
     api.bridged_calls.return_value = []
     api.unbridged_calls.return_value = []
     from yarl import URL
@@ -603,3 +604,27 @@ def test_bare_resource_percentage_only_for_tested_firmware():
     assert not bare_resource_percentages(
         {"product-model": "UCM6301", "prog-version": "1.0.36.1"}
     )
+
+
+@pytest.mark.asyncio
+async def test_zero_config_permission_denial_keeps_existing_monitoring(local_hass):
+    from custom_components.grandstream_home.ucm_api import UCMStatusError
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="PBX",
+        unique_id="ucm_synthetic",
+        data={"device_type": "UCM", "host": "192.0.2.1"},
+    )
+    entry.add_to_hass(local_hass)
+    api = fake_api()
+    api.zero_config_phones.side_effect = UCMStatusError("listZeroConfig", -47)
+    coordinator = UCMCoordinator(local_hass, entry, api)
+    await coordinator._async_setup()
+    data = await coordinator._async_update_data()
+    assert data["phone_inventory"] is None
+    assert data["accounts"]["1000"]["status"] == "Idle"
+    assert data["trunks"][0]["trunk_name"] == "Synthetic"
+    await coordinator._async_update_data()
+    assert api.zero_config_phones.await_count == 1
+    await coordinator.async_shutdown()

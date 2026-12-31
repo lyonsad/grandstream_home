@@ -27,6 +27,7 @@ from .const import (
     CONF_PORT,
     CONF_PRODUCT_MODEL,
     CONF_UCM_PUSH,
+    CONF_UCM_DISCOVER_PHONES,
     CONF_UCM_SNMP,
     CONF_UCM_SNMP_AUTH,
     CONF_UCM_SNMP_PORT,
@@ -37,6 +38,7 @@ from .const import (
     DEFAULT_UCM_PORT,
     DOMAIN,
 )
+from .phone_inventory import phone_unique_id
 from .ucm_api import UCMAuthError, UCMClient, UCMError
 from .ucm_events import decode
 from .ucm_services import async_register_ucm_services
@@ -71,6 +73,9 @@ class UCMCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._push_metrics: dict[str, Any] = {}
         self._polled: dict[str, Any] = {}
         self._optional_failures: dict[str, str] = {}
+        self._phone_inventory: list[dict] | None = None
+        self._next_phone_poll = 0.0
+        self._offered_phones: set[str] = set()
         self.call_lock = asyncio.Lock()
         self.closing = False
         self.snmp: UCMSNMPClient | None = None
@@ -342,6 +347,16 @@ class UCMCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 except UCMSNMPError as err:
                     result["snmp_trunks"] = None
                     self._optional_error("snmp_trunks", str(err))
+        if self.entry.data.get(CONF_UCM_DISCOVER_PHONES, True):
+            if monotonic() >= self._next_phone_poll:
+                self._next_phone_poll = monotonic() + 300
+                try:
+                    self._phone_inventory = await self.api.zero_config_phones()
+                    self._optional_error("phone_inventory", None)
+                except UCMError as err:
+                    self._phone_inventory = None
+                    self._optional_error("phone_inventory", str(err))
+            result["phone_inventory"] = self._phone_inventory
         self._refresh_extension_names(result["accounts"])
         self._polled = result
         return self._with_push(result, started=started)
@@ -370,6 +385,32 @@ async def async_setup_ucm(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             coordinator.snmp.close()
         await api.close()
         raise
+    # Discovery never logs in to the phones or pushes settings. Config flow
+    # explicitly asks the user to enroll each physical handset.
+    @callback
+    def offer_phones() -> None:
+        if not coordinator.last_update_success:
+            return
+        for row in (coordinator.data or {}).get("phone_inventory") or []:
+            if row["model"] == "WP820":
+                continue  # Separate authentication protocol; inventory only.
+            mac = row["mac"]
+            if mac in coordinator._offered_phones:
+                continue
+            coordinator._offered_phones.add(mac)
+            if any(e.unique_id == phone_unique_id(mac)
+                   for e in hass.config_entries.async_entries(DOMAIN)):
+                continue
+            entry.async_create_background_task(
+                hass,
+                hass.config_entries.flow.async_init(
+                    DOMAIN, context={"source": "integration_discovery"},
+                    data={**row, "pbx_id": entry.entry_id},
+                ),
+                "Discover Grandstream handset",
+            )
+    entry.async_on_unload(coordinator.async_add_listener(offer_phones))
+    offer_phones()
     return True
 
 
