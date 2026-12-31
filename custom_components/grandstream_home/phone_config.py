@@ -15,35 +15,35 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import (
-    CONF_DEVICE_TYPE,
     CONF_DEVICE_MODEL,
-    CONF_PRODUCT_MODEL,
-    CONF_USERNAME,
+    CONF_DEVICE_TYPE,
     CONF_PASSWORD,
-    CONF_VERIFY_SSL,
-    CONF_USE_HTTPS,
-    CONF_PHONE_MAC,
-    CONF_PHONE_PBX_ID,
     CONF_PHONE_CONTROL,
     CONF_PHONE_FINGERPRINT,
+    CONF_PHONE_MAC,
+    CONF_PHONE_PBX_ID,
+    CONF_PRODUCT_MODEL,
+    CONF_USE_HTTPS,
+    CONF_USERNAME,
+    CONF_VERIFY_SSL,
     DEVICE_TYPE_PHONE,
 )
 from .phone import CONF_MANAGED_ACCOUNTS, find_pbx, safe_accounts
 from .phone_api import (
     AccountLocked,
-    PermissionDenied,
     GrandstreamClient,
     GrandstreamError,
     HandsetCertificateError,
     HandsetFingerprintMismatch,
     HandsetTLSError,
     InvalidAuth,
+    PermissionDenied,
     async_get_model_info,
     normalize_mac,
 )
-from .phone_tls import normalized_fingerprint, tls_policy
-from .phone_gxv import GXVClient, GXV_MODELS
+from .phone_gxv import GXV_MODELS, GXVClient
 from .phone_inventory import PHONE_MODEL, VERIFIED_MODELS, phone_ip, phone_unique_id
+from .phone_tls import normalized_fingerprint, tls_policy
 from .utils import decrypt_password, encrypt_password
 
 
@@ -151,9 +151,19 @@ async def phone_auth(flow, user_input):
                     )
                     model = str(model_info.get("model", "")).upper()
                     vendor = str(model_info.get("vendor_name", "")).lower()
+                # WP825 firmware can omit vendor_name from its public model
+                # definition. Only accept this exact observed omission for a
+                # previously identified WP825 with a known MAC; the
+                # authenticated login below must still match that MAC.
+                known_wp825_without_vendor = (
+                    not gxv
+                    and model == expected_model == "WP825"
+                    and bool(normalize_mac(str(expected_mac or "")))
+                    and "vendor_name" not in model_info
+                )
                 if (
                     not PHONE_MODEL.fullmatch(model)
-                    or vendor != "grandstream"
+                    or (vendor != "grandstream" and not known_wp825_without_vendor)
                     or (expected_model and model != expected_model)
                 ):
                     errors["base"] = "phone_unsupported"

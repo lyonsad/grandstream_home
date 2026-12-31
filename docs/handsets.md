@@ -37,7 +37,7 @@ tested PBX integration or a change to the upstream UCM pull request.
 ## Install the beta and enroll
 
 1. In HACS / Marketplace select Grandstream Home in the contributor's fork,
-   enable pre-releases, choose v1.0.3-beta.9, then restart HA. Retain your normal
+   enable pre-releases, choose v1.0.3-beta.10, then restart HA. Retain your normal
    backup and keep beta 4 available for rollback.
 2. Verify the existing UCM health, extensions, trunks and SNMP readings.
    Inspect **Zero Config phones** under the UCM device's diagnostics. Discovery
@@ -68,9 +68,9 @@ tested PBX integration or a change to the upstream UCM pull request.
    only after monitoring works. Some properties are unavailable depending on
    firmware and user permissions. Test a reversible setting such as brightness
    once and verify the actual phone. Zero Config may overwrite runtime settings
-   at its next provisioning; there are no UCM configuration writes in beta 9.
+   at its next provisioning; there are no UCM configuration writes in beta 10.
 
-## Handset web credentials (beta 9)
+## Handset web credentials (beta 10)
 
 Enrollment uses a single login form for existing handset web credentials.
 No password generation, administrator bootstrap, password-reset endpoint,
@@ -139,11 +139,11 @@ that referenced a genuinely deleted extension.
 
 ## Compatibility and limitations
 
-| Models | Beta 9 support | Evidence |
+| Models | Beta 10 support | Evidence |
 | --- | --- | --- |
 | WP826, GRP2602P, GRP2612P | Polling, opt-in display and sound controls | Reference project tested its own implementation; this port tested with synthetic API fixtures only |
 | GXV3450/3470/3480 firmware 1.0.5.35+ | Experimental documented read-only HTTPS API: uptime, firmware, account status, standalone phone status | Vendor API documentation and synthetic responses; physical GXV3470 API authentication and reads confirmed via local diagnostic; HA enrollment confirmed; ongoing polling not yet validated |
-| WP825 and other models with a matching WP8x6-style API | Experimental read-only monitoring; no settings-control writes | Exact firmware/API unverified |
+| WP825 and other models with a matching WP8x6-style API | Experimental read-only monitoring; no settings-control writes | Two physical WP825 model probes verified; firmware omits vendor_name. Known UCM-discovered WP825 identity may proceed to authenticated MAC validation; restricted account reads still need live testing |
 | WP820, older GXV, GHP and other models without compatible API | UCM inventory; direct enrollment may fail safely | Model-specific adapters need separate validation |
 
 The limited user role cannot read live battery percentage on the WP826
@@ -177,7 +177,7 @@ On a segmented LAN, provision and test one handset at a time.
 Reconfigure UCM to turn off handset discovery. Remove or disable handset
 entries to stop polling; no device callbacks are installed. If you changed handset credentials manually, manage them through the UCM
 or handset configuration; removing an HA entry does not undo a password change.
-Beta 5 does not support SHA-256 pin enrollment; keep beta 9 or reconfigure
+Beta 5 does not support SHA-256 pin enrollment; keep beta 10 or reconfigure
 using the trusted certificate path before proceeding with a downgrade. Before downgrading to beta 4 remove the new phone
 entries (the older version does not recognize PHONE); existing UCM, GDS/GSC
 and NAS entries are untouched.

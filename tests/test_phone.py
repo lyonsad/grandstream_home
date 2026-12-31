@@ -2,10 +2,10 @@
 
 import hashlib
 import ssl
-import aiohttp
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiohttp
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -13,16 +13,29 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import frame
 from pytest_homeassistant.common import MockConfigEntry, async_test_home_assistant
 
+from custom_components.grandstream_home.config_flow import GrandstreamConfigFlow
 from custom_components.grandstream_home.const import DOMAIN
+from custom_components.grandstream_home.phone import (
+    CONF_MANAGED_ACCOUNTS,
+    PhoneCoordinator,
+    find_pbx,
+    safe_accounts,
+    settings_for,
+)
 from custom_components.grandstream_home.phone_api import (
-    GrandstreamClient,
-    LoginInfo,
-    InvalidAuth,
-    WriteRejected,
     CannotConnect,
+    GrandstreamClient,
     HandsetCertificateError,
     HandsetFingerprintMismatch,
     HandsetTLSError,
+    InvalidAuth,
+    LoginInfo,
+    WriteRejected,
+)
+from custom_components.grandstream_home.phone_entities import (
+    phone_binary_sensors,
+    phone_controls,
+    phone_sensors,
 )
 from custom_components.grandstream_home.phone_gxv import (
     GXVClient,
@@ -30,24 +43,11 @@ from custom_components.grandstream_home.phone_gxv import (
     uptime_seconds,
 )
 from custom_components.grandstream_home.phone_inventory import (
-    normalize_inventory,
     account_ownership,
+    normalize_inventory,
     phone_ip,
     phone_unique_id,
 )
-from custom_components.grandstream_home.phone import (
-    PhoneCoordinator,
-    safe_accounts,
-    find_pbx,
-    settings_for,
-    CONF_MANAGED_ACCOUNTS,
-)
-from custom_components.grandstream_home.phone_entities import (
-    phone_sensors,
-    phone_binary_sensors,
-    phone_controls,
-)
-from custom_components.grandstream_home.config_flow import GrandstreamConfigFlow
 from custom_components.grandstream_home.ucm_api import UCMClient, UCMError
 from custom_components.grandstream_home.utils import encrypt_password
 
@@ -454,6 +454,96 @@ async def test_manual_phone_flow_enrolls_safe_credentials_and_control(local_hass
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("model_definition", "discovered_model", "login_mac", "enable_control", "error"),
+    [
+        ({"model": "WP825", "defines": {}}, "WP825", MAC, False, None),
+        (
+            {"model": "WP825", "defines": {}},
+            "WP825",
+            "000B82123457",
+            False,
+            "phone_wrong_device",
+        ),
+        (
+            {"model": "WP825", "defines": {}},
+            "WP825",
+            MAC,
+            True,
+            "phone_unverified_control",
+        ),
+        (
+            {"model": "WP825", "vendor_name": "Other vendor"},
+            "WP825",
+            MAC,
+            False,
+            "phone_unsupported",
+        ),
+        ({"model": "WP825", "defines": {}}, "WP826", MAC, False, "phone_unsupported"),
+        ({"model": "WP825", "defines": {}}, None, MAC, False, "phone_unsupported"),
+        ({"model": "WP826", "defines": {}}, "WP826", MAC, False, "phone_unsupported"),
+    ],
+)
+async def test_wp825_missing_vendor_requires_discovered_identity(
+    local_hass, model_definition, discovered_model, login_mac, enable_control, error
+):
+    """A known WP825 may omit vendor_name but must authenticate the exact MAC."""
+    flow = GrandstreamConfigFlow()
+    flow.hass = local_hass
+    if discovered_model:
+        flow.context = {"source": "integration_discovery"}
+        result = await flow.async_step_integration_discovery(
+            {**ROW, "model": discovered_model}
+        )
+    else:
+        flow.context = {"source": "user"}
+        result = await flow.async_step_user(
+            {"host": PHONE, "device_type": "PHONE", "name": "Test handset"}
+        )
+    assert result["step_id"] == "phone_auth"
+    api, session = fake_handset(), AsyncMock()
+    api.async_login.return_value = LoginInfo(login_mac, "1.0.3.40", "user", False)
+    with (
+        patch(
+            "custom_components.grandstream_home.phone_config.async_create_clientsession",
+            return_value=session,
+        ),
+        patch(
+            "custom_components.grandstream_home.phone_config.GrandstreamClient",
+            return_value=api,
+        ),
+        patch(
+            "custom_components.grandstream_home.phone_config.async_get_model_info",
+            return_value=model_definition,
+        ),
+    ):
+        result = await flow.async_step_phone_auth(
+            {
+                "host": PHONE,
+                "username": "user",
+                "password": "dummy",
+                "verify_ssl": True,
+                "phone_control": enable_control,
+            }
+        )
+        if error:
+            assert result["type"] == FlowResultType.FORM
+            assert result["errors"]["base"] == error
+            if error == "phone_wrong_device":
+                api.async_login.assert_awaited_once()
+            else:
+                api.async_login.assert_not_awaited()
+        else:
+            assert result["type"] == FlowResultType.CREATE_ENTRY
+            assert result["data"]["phone_mac"] == MAC
+            assert not result["data"]["phone_control"]
+            assert result["data"]["username"] == "user"
+            api.async_login.assert_awaited_once()
+        api.async_set_values.assert_not_called()
+        session.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_gxv_discovered_flow_enrolls_only_readonly(local_hass):
     from custom_components.grandstream_home.phone_gxv import GXV_MODELS
 
@@ -624,12 +714,14 @@ async def test_wp_login_tls_failure_stops_without_downgrade(
 @pytest.mark.asyncio
 async def test_full_handset_lifecycle_no_gds_path(local_hass):
     from homeassistant.config_entries import ConfigEntryState
-    from custom_components.grandstream_home import async_setup_entry, async_unload_entry
+
     from custom_components.grandstream_home import (
-        sensor,
+        async_setup_entry,
+        async_unload_entry,
         binary_sensor,
         number,
         select,
+        sensor,
         switch,
     )
 
@@ -678,11 +770,12 @@ async def test_full_handset_lifecycle_no_gds_path(local_hass):
 
 
 def test_tls_certificate_pin_policy():
+    import aiohttp
+
     from custom_components.grandstream_home.phone_tls import (
         normalized_fingerprint,
         tls_policy,
     )
-    import aiohttp
 
     assert tls_policy(True, "") is True
     assert isinstance(tls_policy(False, "AB:" * 31 + "AB"), aiohttp.Fingerprint)
@@ -696,8 +789,8 @@ async def test_discovered_user_login_directly_offered_without_provisioning(
     local_hass, model
 ):
     """No phone contact until user submits the single existing-credential form."""
-    from pathlib import Path
     import json
+    from pathlib import Path
 
     flow = GrandstreamConfigFlow()
     flow.hass = local_hass
