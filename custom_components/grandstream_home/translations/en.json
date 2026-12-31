@@ -40,6 +40,7 @@
             "ucm_api_error": "The PBX returned an unexpected API error. See Home Assistant logs for the action and numeric status.",
             "ucm_invalid_response": "The PBX returned invalid or unexpected API data. Check the API endpoint and firmware. See Home Assistant logs.",
             "phone_invalid_auth": "Handset rejected login or web access is disabled. Check the user account and password.",
+            "phone_gxv_invalid_auth": "GXV34xx API login failed. Try the documented gmiadmin identity with the existing handset administrator password only if you authorize administrator-backed access. A restricted web user may not have API access.",
             "phone_locked": "Handset account is locked. Wait for the lockout to clear before trying again.",
             "phone_unsupported": "This device did not report a compatible Grandstream handset model.",
             "phone_wrong_device": "Handset identity differs from discovery or the existing entry.",
@@ -157,7 +158,7 @@
             },
             "phone_auth": {
                 "title": "Grandstream handset",
-                "description": "Use the phone's existing web account, preferably the restricted user rather than admin. For UCM-managed phones, configure End-user Password under Device Management → Zero Config → edit the individual phone → Advanced → Maintenance, then Save and Update. Enable User Web Access on the handset if disabled (GXV: System Settings → Security Settings; WP8xx: Maintenance → Security Settings). Keep HTTPS enabled and use the non-default web credentials, not the UCM API or SIP password. GXV34xx requires discovery and uses an experimental read-only API; if the restricted login cannot access it, use only an existing configured API account. Enrollment verifies the login and reads data; it never changes passwords or phone provisioning.",
+                "description": "GXV34xx: the documented API username is gmiadmin; use the handset administrator password. Testing on GXV3470 confirmed the restricted web user is not accepted by this API. This is administrator-level credential access even though Home Assistant only reads information. Enroll only if you accept storing that credential in Home Assistant; otherwise use UCM inventory alone. Other handsets: prefer the existing restricted user account. If needed, set End-user Password in UCM Zero Config and enable User Web Access on the handset. Keep HTTPS enabled. Never use UCM API or SIP credentials. Enrollment does not change passwords or provisioning.",
                 "data": {
                     "host": "Handset IP address",
                     "username": "Handset web username",
@@ -167,11 +168,11 @@
                     "phone_fingerprint": "SHA-256 handset certificate fingerprint (optional)"
                 },
                 "data_description": {
-                    "password": "Enter the phone's web password. Leave blank on reconfigure only if IP, username and TLS settings are unchanged.",
+                    "password": "GXV34xx: existing handset administrator password for gmiadmin. Other models: the selected web account password. Leave blank on reconfigure only if IP, username and TLS settings are unchanged.",
                     "verify_ssl": "Verify the phone’s HTTPS certificate. Leave on unless using an independently verified certificate fingerprint or a trusted, isolated network.",
                     "phone_control": "Off = read-only monitoring. On = allow supported display and sound settings to be changed by Home Assistant.",
                     "phone_fingerprint": "Use a fingerprint obtained independently from the handset certificate. This pins the certificate instead of CA validation. A changed certificate requires reconfiguration.",
-                    "username": "Prefer the existing restricted user account. GXV34xx may require its configured API username; do not use SIP credentials."
+                    "username": "GXV34xx defaults to gmiadmin (administrator-level API access). Other models default to the restricted user. No automatic fallback to admin."
                 }
             }
         }

@@ -40,6 +40,7 @@
             "ucm_api_error": "PBX 返回意外 API 错误。请参阅 Home Assistant 日志中的操作及状态码。",
             "ucm_invalid_response": "PBX 返回无效或意外的 API 数据。请检查 API 端点和固件，并参阅 Home Assistant 日志。",
             "phone_invalid_auth": "话机身份验证失败。",
+            "phone_gxv_invalid_auth": "GXV34xx API 登录失败。仅在您授权管理员级访问时，使用文档中的 gmiadmin 用户名和话机现有管理员密码。受限 Web 用户可能无权访问 API。",
             "phone_locked": "话机账户已锁定，请等待解锁。",
             "phone_unsupported": "不兼容的话机型号。",
             "phone_wrong_device": "话机身份不匹配。",
@@ -153,7 +154,7 @@
             },
             "phone_auth": {
                 "title": "Grandstream 话机",
-                "description": "使用话机已有的 Web 账户，优先选择受限的 user，而不是 admin。UCM 管理的话机可在设备管理 → Zero Config → 编辑单台话机 → 高级 → 维护中设置 End-user Password，再保存并更新。若用户 Web 访问已禁用，请在话机上启用（GXV：系统设置 → 安全设置；WP8xx：维护 → 安全设置）。使用 HTTPS 和非默认的 Web 凭据，不要使用 UCM API 或 SIP 密码。GXV34xx 需由 UCM 发现，其只读 API 尚在验证。注册仅验证登录和读取数据，不修改密码或集中配置。",
+                "description": "GXV34xx：文档中的 API 用户名为 gmiadmin，请使用话机现有管理员密码。GXV3470 实测表明受限 Web 用户无法登录此 API。即使 Home Assistant 仅进行只读访问，该凭据仍拥有管理员权限；仅在您同意 Home Assistant 保存该凭据时注册，否则仅使用 UCM 设备清单。其他话机优先使用现有受限 user 账户，必要时在 UCM Zero Config 设置 End-user Password 并启用话机的用户 Web 访问。保持 HTTPS 启用，不要使用 UCM API 或 SIP 密码。注册不会修改密码或集中配置。",
                 "data": {
                     "host": "话机 IP 地址",
                     "username": "话机 Web 用户名",
@@ -163,11 +164,11 @@
                     "phone_fingerprint": "话机证书 SHA-256 指纹（可选）"
                 },
                 "data_description": {
-                    "password": "重新配置且 IP、用户名和 TLS 设置不变时，可留空。",
+                    "password": "GXV34xx：gmiadmin 使用话机现有管理员密码。其他话机使用所选 Web 账户密码。重新配置且 IP、用户名和 TLS 设置不变时，可留空。",
                     "verify_ssl": "可信证书应启用，仅在受信任的隔离网络关闭。",
                     "phone_control": "关闭：仅监控。开启：允许 Home Assistant 修改受支持的显示和声音设置。",
                     "phone_fingerprint": "使用独立验证的证书指纹。证书变更后需重新配置。",
-                    "username": "优先选择受限 user 账户；GXV34xx 可能需要已配置的 API 用户名。"
+                    "username": "GXV34xx 默认使用 gmiadmin（管理员级 API 访问），其他话机默认使用受限 user。不会自动回退到管理员账户。"
                 }
             }
         }

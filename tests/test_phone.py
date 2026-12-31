@@ -490,6 +490,42 @@ async def test_gxv_discovered_flow_enrolls_only_readonly(local_hass):
 
 
 @pytest.mark.asyncio
+async def test_gxv_restricted_api_rejection_does_not_escalate(local_hass):
+    flow = GrandstreamConfigFlow()
+    flow.hass = local_hass
+    flow.context = {"source": "integration_discovery"}
+    await flow.async_step_integration_discovery({**ROW, "model": "GXV3470"})
+    api = fake_handset()
+    api.async_login.side_effect = InvalidAuth("Rejected by API")
+    session = AsyncMock()
+    with (
+        patch(
+            "custom_components.grandstream_home.phone_config.async_create_clientsession",
+            return_value=session,
+        ),
+        patch(
+            "custom_components.grandstream_home.phone_config.GXVClient",
+            return_value=api,
+        ) as client,
+    ):
+        result = await flow.async_step_phone_auth(
+            {
+                "host": PHONE,
+                "username": "user",
+                "password": "dummy",
+                "verify_ssl": True,
+            }
+        )
+        assert result["errors"]["base"] == "phone_gxv_invalid_auth"
+        client.assert_called_once()
+        assert client.call_args.args[2] == "user"
+        api.async_login.assert_awaited_once()
+        fields = {str(key): key for key in result["data_schema"].schema}
+        assert fields["username"].default() == "user"
+        assert not api.async_set_values.called
+
+
+@pytest.mark.asyncio
 async def test_full_handset_lifecycle_no_gds_path(local_hass):
     from homeassistant.config_entries import ConfigEntryState
     from custom_components.grandstream_home import async_setup_entry, async_unload_entry
@@ -577,7 +613,9 @@ async def test_discovered_user_login_directly_offered_without_provisioning(
         assert result["step_id"] == "phone_auth"
         session.assert_not_called()
     fields = {str(key): key for key in result["data_schema"].schema}
-    assert fields["username"].default() == "user"
+    assert fields["username"].default() == (
+        "gmiadmin" if model == "GXV3470" else "user"
+    )
     assert not callable(fields["password"].default)
     assert set(fields) == (
         {"host", "username", "password", "verify_ssl", "phone_fingerprint"}

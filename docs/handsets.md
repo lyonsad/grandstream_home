@@ -37,7 +37,7 @@ tested PBX integration or a change to the upstream UCM pull request.
 ## Install the beta and enroll
 
 1. In HACS / Marketplace select Grandstream Home in the contributor's fork,
-   enable pre-releases, choose v1.0.3-beta.7, then restart HA. Retain your normal
+   enable pre-releases, choose v1.0.3-beta.8, then restart HA. Retain your normal
    backup and keep beta 4 available for rollback.
 2. Verify the existing UCM health, extensions, trunks and SNMP readings.
    Inspect **Zero Config phones** under the UCM device's diagnostics. Discovery
@@ -48,10 +48,12 @@ tested PBX integration or a change to the upstream UCM pull request.
    admin indiscriminately. A denied action leaves UCM health functioning.
 3. Open a discovered phone or manually add a device of type PHONE. Enable the
    handset's HTTPS web interface and enter its existing web credentials.
-   Prefer a restricted user account. See the setup guidance below.
-   All discovered handsets default to the restricted `user` account.
-   The GXV34xx vendor API uses its configured web API login (documented example
-   username `gmiadmin`); enter the actual configured credential, not the UCM
+   Most handsets default to the restricted `user` account. GXV34xx instead
+   defaults to the documented API username `gmiadmin`, which uses the existing
+   handset administrator password on a physically tested GXV3470. Enrolling
+   with this credential grants HA administrator-level access to the API even
+   though the integration only makes read requests. If you do not want HA to
+   retain this credential, leave the phone in UCM inventory. Never use the UCM
    password. Verify TLS using trusted device certificates if available.
    An independently verified SHA-256 certificate fingerprint can be supplied
    instead of CA verification. Disabling verification is an explicit choice only
@@ -66,13 +68,28 @@ tested PBX integration or a change to the upstream UCM pull request.
    only after monitoring works. Some properties are unavailable depending on
    firmware and user permissions. Test a reversible setting such as brightness
    once and verify the actual phone. Zero Config may overwrite runtime settings
-   at its next provisioning; there are no UCM configuration writes in beta 7.
+   at its next provisioning; there are no UCM configuration writes in beta 8.
 
-## Handset web credentials (beta 7)
+## Handset web credentials (beta 8)
 
 Enrollment uses a single login form for existing handset web credentials.
 No password generation, administrator bootstrap, password-reset endpoint,
 or writes to handset or UCM configuration occur during setup.
+
+### GXV34xx
+
+A local diagnostic on a physical GXV3470 confirmed that `gmiadmin` with
+the device's existing administrator password can authenticate and read the
+vendor API, while the restricted `user` account could log into the normal
+web UI but not the API. This is a model/firmware-specific result, not proof
+that every GXV34xx firmware behaves identically. The default is therefore
+`gmiadmin` for GXV34xx. Its stored credential is administrator-level, not a
+read-only role. The adapter restricts its requests to read-only endpoints;
+there is no automatic escalation or fallback. The [vendor API guide](https://documentation.grandstream.com/knowledge-base/gxv34xx-web-api-user-guide/)
+documents the identity. Full HA enrollment and ongoing polling still require
+physical validation.
+
+### Other supported handsets
 
 For a UCM-managed handset without a suitable restricted account:
 
@@ -90,9 +107,8 @@ For a UCM-managed handset without a suitable restricted account:
 3. Keep HTTPS enabled and use a trusted certificate or an independently
    verified SHA-256 certificate fingerprint. After provisioning completes,
    enroll the handset using the restricted web login. The integration verifies
-   that the login works and required reads are available. GXV34xx restricted
-   API role compatibility is not yet verified; do not repeatedly attempt
-   invalid credentials, and do not automatically fall back to admin.
+   that the login works and required reads are available. Do not repeatedly
+   attempt invalid credentials or automatically fall back to admin.
 
 The official [Zero Config guide](https://documentation.grandstream.com/knowledge-base/zero-config-guide/)
 and the [GXV34xx release notes](https://firmware.grandstream.com/Release_Note_GXV34xx_1.0.5.26.pdf#page=19)
@@ -112,10 +128,10 @@ that referenced a genuinely deleted extension.
 
 ## Compatibility and limitations
 
-| Models | Beta 7 support | Evidence |
+| Models | Beta 8 support | Evidence |
 | --- | --- | --- |
 | WP826, GRP2602P, GRP2612P | Polling, opt-in display and sound controls | Reference project tested its own implementation; this port tested with synthetic API fixtures only |
-| GXV3450/3470/3480 firmware 1.0.5.35+ | Experimental documented read-only HTTPS API: uptime, firmware, account status, standalone phone status | Vendor API documentation and synthetic responses; no physical test of this adapter |
+| GXV3450/3470/3480 firmware 1.0.5.35+ | Experimental documented read-only HTTPS API: uptime, firmware, account status, standalone phone status | Vendor API documentation and synthetic responses; physical GXV3470 API authentication and reads confirmed via local diagnostic; HA adapter enrollment/polling not yet validated |
 | WP825 and other models with a matching WP8x6-style API | Experimental read-only monitoring; no settings-control writes | Exact firmware/API unverified |
 | WP820, older GXV, GHP and other models without compatible API | UCM inventory; direct enrollment may fail safely | Model-specific adapters need separate validation |
 
@@ -150,7 +166,7 @@ On a segmented LAN, provision and test one handset at a time.
 Reconfigure UCM to turn off handset discovery. Remove or disable handset
 entries to stop polling; no device callbacks are installed. If you changed handset credentials manually, manage them through the UCM
 or handset configuration; removing an HA entry does not undo a password change.
-Beta 5 does not support SHA-256 pin enrollment; keep beta 7 or reconfigure
+Beta 5 does not support SHA-256 pin enrollment; keep beta 8 or reconfigure
 using the trusted certificate path before proceeding with a downgrade. Before downgrading to beta 4 remove the new phone
 entries (the older version does not recognize PHONE); existing UCM, GDS/GSC
 and NAS entries are untouched.

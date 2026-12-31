@@ -226,7 +226,9 @@ async def phone_auth(flow, user_input):
             except AccountLocked:
                 errors["base"] = "phone_locked"
             except InvalidAuth:
-                errors["base"] = "phone_invalid_auth"
+                errors["base"] = (
+                    "phone_gxv_invalid_auth" if gxv else "phone_invalid_auth"
+                )
             except PermissionDenied:
                 errors["base"] = "phone_permission_denied"
             except GrandstreamError:
@@ -240,7 +242,7 @@ async def phone_auth(flow, user_input):
     schema = {
         vol.Required(
             CONF_USERNAME,
-            default=defaults.get(CONF_USERNAME, "user"),
+            default=defaults.get(CONF_USERNAME, "gmiadmin" if gxv else "user"),
         ): str if gxv else vol.In(["user", "admin"]),
         (
             vol.Optional(CONF_PASSWORD, default="")
