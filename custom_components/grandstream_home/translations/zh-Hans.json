@@ -46,6 +46,9 @@
             "phone_wrong_device": "话机身份不匹配。",
             "phone_default_password": "请先设置非默认 Web 密码。",
             "phone_unverified_control": "该型号未验证控制功能，请关闭控制。",
+            "phone_certificate_untrusted": "话机 HTTPS 证书不受信任或与访问地址不匹配。请安装受信任的设备证书，或输入独立验证的 SHA-256 指纹。这不是密码错误。",
+            "phone_certificate_mismatch": "话机证书与配置的 SHA-256 指纹不匹配。请独立验证设备及新证书后再更新指纹。",
+            "phone_tls_handshake": "HTTPS 握手失败。请检查话机是否启用 HTTPS 及 TLS 设置是否兼容。",
             "phone_connection": "无法读取话机 API，请检查 HTTPS、防火墙、证书和固件。",
             "phone_invalid_fingerprint": "请输入有效的 SHA-256 十六进制指纹。",
             "phone_permission_denied": "已登录，但该账户无权读取所需的话机数据。请检查 Web 账户权限。"
@@ -165,7 +168,7 @@
                 },
                 "data_description": {
                     "password": "GXV34xx：gmiadmin 使用话机现有管理员密码。其他话机使用所选 Web 账户密码。重新配置且 IP、用户名和 TLS 设置不变时，可留空。",
-                    "verify_ssl": "可信证书应启用，仅在受信任的隔离网络关闭。",
+                    "verify_ssl": "验证证书信任关系和主机名。独立验证的 SHA-256 指纹优先于常规 CA 验证，即使此开关已启用。只有在受信任的隔离网络且接受风险时才关闭验证。",
                     "phone_control": "关闭：仅监控。开启：允许 Home Assistant 修改受支持的显示和声音设置。",
                     "phone_fingerprint": "使用独立验证的证书指纹。证书变更后需重新配置。",
                     "username": "GXV34xx 默认使用 gmiadmin（管理员级 API 访问），其他话机默认使用受限 user。不会自动回退到管理员账户。"

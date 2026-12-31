@@ -67,6 +67,8 @@ class PhoneMetric(PhoneEntity, SensorEntity):
         self._attr_native_unit_of_measurement = unit
         if diagnostic:
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
+        if key == "uptime":
+            self._attr_suggested_display_precision = 0
         if key in {"battery", "wifi_signal"}:
             self._attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -249,7 +251,7 @@ def phone_binary_sensors(coordinator):
         PhoneBinary(
             coordinator,
             "connected",
-            "Handset API connected",
+            "Handset API",
             device_class=BinarySensorDeviceClass.CONNECTIVITY,
             diagnostic=True,
         )

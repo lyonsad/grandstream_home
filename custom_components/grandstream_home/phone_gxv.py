@@ -14,7 +14,16 @@ from typing import Any
 
 import aiohttp
 
-from .phone_api import CannotConnect, InvalidAuth, LoginInfo, base_url, normalize_mac
+from .phone_api import (
+    CannotConnect,
+    HandsetCertificateError,
+    HandsetFingerprintMismatch,
+    HandsetTLSError,
+    InvalidAuth,
+    LoginInfo,
+    base_url,
+    normalize_mac,
+)
 
 GXV_MODELS = frozenset({"GXV3450", "GXV3470", "GXV3480"})
 MIN_FIRMWARE = (1, 0, 5, 35)
@@ -94,6 +103,12 @@ class GXVClient:
                     await response.read()
                     return None
                 data = await response.json(content_type=None)
+        except aiohttp.ServerFingerprintMismatch:
+            raise HandsetFingerprintMismatch() from None
+        except aiohttp.ClientConnectorCertificateError:
+            raise HandsetCertificateError() from None
+        except aiohttp.ClientSSLError:
+            raise HandsetTLSError() from None
         except (aiohttp.ClientError, TimeoutError, ValueError):
             raise CannotConnect("GXV HTTPS request failed") from None
         if not isinstance(data, dict):

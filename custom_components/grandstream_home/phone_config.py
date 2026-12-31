@@ -34,6 +34,9 @@ from .phone_api import (
     PermissionDenied,
     GrandstreamClient,
     GrandstreamError,
+    HandsetCertificateError,
+    HandsetFingerprintMismatch,
+    HandsetTLSError,
     InvalidAuth,
     async_get_model_info,
     normalize_mac,
@@ -231,6 +234,12 @@ async def phone_auth(flow, user_input):
                 )
             except PermissionDenied:
                 errors["base"] = "phone_permission_denied"
+            except HandsetCertificateError:
+                errors["base"] = "phone_certificate_untrusted"
+            except HandsetFingerprintMismatch:
+                errors["base"] = "phone_certificate_mismatch"
+            except HandsetTLSError:
+                errors["base"] = "phone_tls_handshake"
             except GrandstreamError:
                 errors["base"] = "phone_connection"
             finally:

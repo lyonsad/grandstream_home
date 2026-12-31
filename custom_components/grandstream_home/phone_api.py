@@ -76,6 +76,27 @@ class CannotConnect(GrandstreamError):
     """The handset could not be reached or gave an unusable answer."""
 
 
+class HandsetCertificateError(CannotConnect):
+    """The peer certificate failed normal trust or hostname validation."""
+
+    def __init__(self):
+        super().__init__("Handset TLS certificate verification failed")
+
+
+class HandsetFingerprintMismatch(CannotConnect):
+    """The peer certificate differs from the independently verified pin."""
+
+    def __init__(self):
+        super().__init__("Handset TLS certificate fingerprint mismatch")
+
+
+class HandsetTLSError(CannotConnect):
+    """The HTTPS handshake failed for another TLS reason."""
+
+    def __init__(self):
+        super().__init__("Handset TLS handshake failed")
+
+
 class InvalidAuth(GrandstreamError):
     """The handset rejected the credentials."""
 
@@ -177,6 +198,12 @@ async def async_get_model_info(
                 if resp.status != 200:
                     raise CannotConnect(f"model probe HTTP {resp.status}")
                 data = await resp.json(content_type=None)
+        except aiohttp.ServerFingerprintMismatch:
+            raise HandsetFingerprintMismatch() from None
+        except aiohttp.ClientConnectorCertificateError:
+            raise HandsetCertificateError() from None
+        except aiohttp.ClientSSLError:
+            raise HandsetTLSError() from None
         except (aiohttp.ClientError, TimeoutError, ValueError):
             if attempt == 0:
                 _LOGGER.debug("Handset model probe failed; retrying once")
@@ -532,6 +559,12 @@ class GrandstreamClient:
                     if resp.status != 200:
                         raise CannotConnect(f"{method} {path}: HTTP {resp.status}")
                     payload = await resp.json(content_type=None)
+            except aiohttp.ServerFingerprintMismatch:
+                raise HandsetFingerprintMismatch() from None
+            except aiohttp.ClientConnectorCertificateError:
+                raise HandsetCertificateError() from None
+            except aiohttp.ClientSSLError:
+                raise HandsetTLSError() from None
             except (aiohttp.ClientError, TimeoutError, ValueError):
                 if retry and attempt == 0:
                     _LOGGER.debug("%s %s failed; retrying once", method, path)

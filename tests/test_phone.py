@@ -1,6 +1,8 @@
 """Synthetic handset tests; no household data or network requests."""
 
 import hashlib
+import ssl
+import aiohttp
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -18,6 +20,9 @@ from custom_components.grandstream_home.phone_api import (
     InvalidAuth,
     WriteRejected,
     CannotConnect,
+    HandsetCertificateError,
+    HandsetFingerprintMismatch,
+    HandsetTLSError,
 )
 from custom_components.grandstream_home.phone_gxv import (
     GXVClient,
@@ -292,6 +297,22 @@ def fake_handset():
 
 
 @pytest.mark.asyncio
+async def test_handset_diagnostics_no_redundant_connection_label(local_hass):
+    entry = phone_entry(local_hass, model="GXV3470")
+    api = fake_handset()
+    with patch("custom_components.grandstream_home.phone.GXVClient", return_value=api):
+        coordinator = PhoneCoordinator(local_hass, entry, AsyncMock())
+        connected = next(
+            e for e in phone_binary_sensors(coordinator) if e.key == "connected"
+        )
+        uptime = next(e for e in phone_sensors(coordinator) if e.key == "uptime")
+        assert connected.name == "Handset API"
+        assert connected.unique_id == f"{entry.unique_id}_connected"
+        assert uptime.suggested_display_precision == 0
+        assert uptime.unique_id == f"{entry.unique_id}_uptime"
+
+
+@pytest.mark.asyncio
 async def test_mixed_pbx_enrollment_preserves_non_pbx_entities(
     local_hass: HomeAssistant,
 ):
@@ -523,6 +544,81 @@ async def test_gxv_restricted_api_rejection_does_not_escalate(local_hass):
         fields = {str(key): key for key in result["data_schema"].schema}
         assert fields["username"].default() == "user"
         assert not api.async_set_values.called
+
+
+TLS_ERRORS = [
+    (
+        aiohttp.ClientConnectorCertificateError(
+            None, ssl.SSLCertVerificationError("untrusted certificate")
+        ),
+        HandsetCertificateError,
+        "phone_certificate_untrusted",
+    ),
+    (
+        aiohttp.ServerFingerprintMismatch(b"a" * 32, b"b" * 32, PHONE, 443),
+        HandsetFingerprintMismatch,
+        "phone_certificate_mismatch",
+    ),
+    (
+        aiohttp.ClientSSLError(None, ssl.SSLError("handshake failed")),
+        HandsetTLSError,
+        "phone_tls_handshake",
+    ),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transport_error,expected,error_key", TLS_ERRORS)
+@pytest.mark.parametrize("model", ["GXV3470", "WP825"])
+async def test_tls_failure_has_specific_form_error(
+    local_hass, transport_error, expected, error_key, model
+):
+    flow = GrandstreamConfigFlow()
+    flow.hass = local_hass
+    flow.context = {"source": "integration_discovery"}
+    await flow.async_step_integration_discovery({**ROW, "model": model})
+    session = MagicMock()
+    session.close = AsyncMock()
+    session.get.side_effect = transport_error
+    with patch(
+        "custom_components.grandstream_home.phone_config.async_create_clientsession",
+        return_value=session,
+    ):
+        result = await flow.async_step_phone_auth(
+            {
+                "host": PHONE,
+                "username": "gmiadmin" if model == "GXV3470" else "user",
+                "password": "dummy",
+                "verify_ssl": True,
+                "phone_fingerprint": "61" * 32
+                if expected is HandsetFingerprintMismatch
+                else "",
+            }
+        )
+    assert result["errors"]["base"] == error_key
+    session.get.assert_called_once()
+    policy = session.get.call_args.kwargs["ssl"]
+    if expected is HandsetFingerprintMismatch:
+        assert isinstance(policy, aiohttp.Fingerprint)
+        assert policy.fingerprint == b"a" * 32
+    else:
+        assert policy is True
+    session.request.assert_not_called()
+    session.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transport_error,expected,error_key", TLS_ERRORS)
+async def test_wp_login_tls_failure_stops_without_downgrade(
+    transport_error, expected, error_key
+):
+    session = MagicMock()
+    session.request.side_effect = transport_error
+    client = GrandstreamClient(session, PHONE, "user", "dummy", verify_ssl=True)
+    with pytest.raises(expected):
+        await client.async_login()
+    session.request.assert_called_once()
+    assert session.request.call_args.kwargs["ssl"] is True
 
 
 @pytest.mark.asyncio

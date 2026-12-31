@@ -46,6 +46,9 @@
             "phone_wrong_device": "Handset identity differs from discovery or the existing entry.",
             "phone_default_password": "Set a non-default handset web password before enrolling.",
             "phone_unverified_control": "This model does not have validated settings controls. Turn controls off to try read-only monitoring.",
+            "phone_certificate_untrusted": "The handset HTTPS certificate is not trusted or does not match its address. Install a trusted device certificate or enter its independently verified SHA-256 fingerprint. This is not a password failure.",
+            "phone_certificate_mismatch": "The handset certificate does not match the configured SHA-256 fingerprint. Verify the device and its new certificate independently before updating the fingerprint.",
+            "phone_tls_handshake": "The HTTPS handshake failed. Check that HTTPS is enabled on the handset and that its TLS settings are compatible.",
             "phone_connection": "The handset API could not be read. Check its IP, HTTPS firewall rule, certificate and firmware compatibility.",
             "phone_invalid_fingerprint": "Enter the 64 hexadecimal digits of a SHA-256 certificate fingerprint, or leave it blank.",
             "phone_permission_denied": "Login succeeded, but the account cannot read the required phone data. Check its web account permissions."
@@ -169,7 +172,7 @@
                 },
                 "data_description": {
                     "password": "GXV34xx: existing handset administrator password for gmiadmin. Other models: the selected web account password. Leave blank on reconfigure only if IP, username and TLS settings are unchanged.",
-                    "verify_ssl": "Verify the phone’s HTTPS certificate. Leave on unless using an independently verified certificate fingerprint or a trusted, isolated network.",
+                    "verify_ssl": "Verify certificate trust and hostname. An independently verified SHA-256 fingerprint overrides normal CA validation even when this switch is on. Only disable verification on a trusted, isolated network if you accept the risk.",
                     "phone_control": "Off = read-only monitoring. On = allow supported display and sound settings to be changed by Home Assistant.",
                     "phone_fingerprint": "Use a fingerprint obtained independently from the handset certificate. This pins the certificate instead of CA validation. A changed certificate requires reconfiguration.",
                     "username": "GXV34xx defaults to gmiadmin (administrator-level API access). Other models default to the restricted user. No automatic fallback to admin."
