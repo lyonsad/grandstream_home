@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from datetime import timedelta
-import logging
 from time import monotonic
 from typing import Any
 
@@ -15,7 +15,7 @@ from homeassistant.const import CONF_HOST, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
-from homeassistant.helpers.device_registry import DeviceInfo, CONNECTION_NETWORK_MAC
+from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import (
@@ -32,6 +32,7 @@ from .const import (
     DOMAIN,
 )
 from .phone_api import (
+    LEGACY_STATUS_MODELS,
     AccountLocked,
     GrandstreamClient,
     GrandstreamError,
@@ -40,9 +41,9 @@ from .phone_api import (
     async_get_model_info,
     base_url,
 )
-from .phone_tls import tls_policy
-from .phone_gxv import GXVClient, GXV_MODELS
+from .phone_gxv import GXV_MODELS, GXVClient
 from .phone_inventory import VERIFIED_MODELS, account_ownership, phone_unique_id
+from .phone_tls import tls_policy
 from .utils import decrypt_password
 
 _LOGGER = logging.getLogger(__name__)
@@ -248,6 +249,7 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.model = entry.data[CONF_PRODUCT_MODEL]
         self.mac = entry.data[CONF_PHONE_MAC]
         self.gxv = self.model in GXV_MODELS
+        self.legacy_status = self.model in LEGACY_STATUS_MODELS
         self.tls = tls_policy(
             entry.data.get(CONF_VERIFY_SSL, True),
             entry.data.get(CONF_PHONE_FINGERPRINT),
@@ -273,6 +275,7 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
                 verify_ssl=self.tls,
                 takeover_window=120,
+                legacy_status=self.legacy_status,
                 expected_mac=self.mac,
             )
         )
@@ -282,8 +285,11 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.closing = False
         self.settings = settings_for(self.model)
         self.control = bool(entry.data.get(CONF_PHONE_CONTROL, False) and self.settings)
-        self.has_wifi = self.model.startswith("WP") or self.model.endswith("W")
-        self.has_battery = self.model.startswith("WP")
+        self.has_wifi = not self.legacy_status and (
+            self.model.startswith("WP") or self.model.endswith("W")
+        )
+        self.has_battery = not self.legacy_status and self.model.startswith("WP")
+        self.has_voicemail = not (self.gxv or self.legacy_status)
         self.accounts = []
         self.pbx_id = None
         self.managed_slots = set()
@@ -375,7 +381,7 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return result
         keys = list(self.settings)
         keys.extend(f":unread_vm_{n}" for n in slots if n not in self.managed_slots)
-        values = await self.api.async_get_values(keys)
+        values = {} if self.legacy_status else await self.api.async_get_values(keys)
         result = {
             "settings": {
                 k: v

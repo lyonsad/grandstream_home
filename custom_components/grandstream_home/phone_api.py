@@ -56,6 +56,9 @@ DEFAULT_TIMEOUT = aiohttp.ClientTimeout(total=20)
 ROLE_ADMIN = "admin"
 ROLE_USER = "user"
 
+# Older GWT-based WP825 firmware uses form POST status calls, not WP8x6 GET.
+LEGACY_STATUS_MODELS = frozenset({"WP825"})
+
 _WRONG_PASSWORD = re.compile(r"^wrong(\d*)$")
 
 # LCD brightness: a setting every model and firmware seen has and never leaves
@@ -230,10 +233,12 @@ class GrandstreamClient:
         takeover_window: float | None = None,
         expected_mac: str | None = None,
         clock: Callable[[], float] | None = None,
+        legacy_status: bool = False,
     ) -> None:
         self._session = session
         self._verify_ssl = verify_ssl
         self._expected_mac = expected_mac
+        self._legacy_status = legacy_status
         self._host = host
         self._base = base_url(host)
         self._username = username
@@ -341,6 +346,8 @@ class GrandstreamClient:
         to be empty (an unset event URL, say) still has its alias, and a runtime
         value (``:dnd``) has no alias but isn't empty, so both survive.
         """
+        if self._legacy_status:
+            raise CannotConnect("Legacy handset settings API not verified")
         keys = list(keys)
         asked = keys if _SESSION_PROBE_KEY in keys else [*keys, _SESSION_PROBE_KEY]
         payload = await self._authed(
@@ -367,6 +374,8 @@ class GrandstreamClient:
         Raises ``WriteRejected`` when the handset answered "success" but left
         any value unchanged.
         """
+        if self._legacy_status:
+            raise PermissionDenied("Legacy handset controls are not supported")
         values = {str(k): str(v) for k, v in values.items()}
         payload = await self._authed(
             "PUT",
@@ -418,7 +427,17 @@ class GrandstreamClient:
 
     async def async_get_accounts(self) -> list[dict[str, Any]]:
         """SIP accounts with their registration state."""
-        payload = await self._authed("GET", "/cgi-bin/api-get_accounts")
+        if self._legacy_status:
+            # WP825's own GWT web UI sends registered=true in a form POST.
+            # Never probe the WP8x6 config_get endpoint on this firmware.
+            payload = await self._authed(
+                "POST",
+                "/cgi-bin/api-get_accounts",
+                form={"registered": "true"},
+                form_sid=True,
+            )
+        else:
+            payload = await self._authed("GET", "/cgi-bin/api-get_accounts")
         return _success_body(payload, list)
 
     # ---- transport -------------------------------------------------------- #

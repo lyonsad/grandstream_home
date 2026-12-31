@@ -30,6 +30,7 @@ from custom_components.grandstream_home.phone_api import (
     HandsetTLSError,
     InvalidAuth,
     LoginInfo,
+    PermissionDenied,
     WriteRejected,
 )
 from custom_components.grandstream_home.phone_entities import (
@@ -172,6 +173,41 @@ async def test_web_api_verified_transport_and_no_wrong_mac_retries():
     assert len(calls) == 2
     assert all(c[1]["ssl"] is True and c[1]["allow_redirects"] is False for c in calls)
     assert calls[1][1]["data"]["password"] == hashlib.sha256(b"dummynonce").hexdigest()
+
+
+@pytest.mark.asyncio
+async def test_wp825_legacy_form_account_read_and_no_settings():
+    session, calls = session_responses(
+        *auth_response(),
+        {"response": "success", "body": ACCOUNTS},
+        {"response": "success", "body": "available"},
+    )
+    client = GrandstreamClient(
+        session, PHONE, "user", "dummy", expected_mac=MAC, legacy_status=True
+    )
+    await client.async_login()
+    assert await client.async_get_accounts() == ACCOUNTS
+    assert calls[2][0] == ("POST", f"https://{PHONE}/cgi-bin/api-get_accounts")
+    assert calls[2][1]["data"] == {"registered": "true", "sid": "synthetic"}
+    assert calls[2][1]["headers"]["Cookie"] == "sid=synthetic"
+    assert await client.async_get_phone_status() == "available"
+    with pytest.raises(CannotConnect):
+        await client.async_get_values(["334"])
+    with pytest.raises(PermissionDenied):
+        await client.async_set_values({"334": "40"})
+    assert len(calls) == 4
+
+
+@pytest.mark.asyncio
+async def test_wp826_account_read_remains_get():
+    session, calls = session_responses(
+        *auth_response(), {"response": "success", "body": ACCOUNTS}
+    )
+    client = GrandstreamClient(session, PHONE, "user", "dummy")
+    await client.async_login()
+    assert await client.async_get_accounts() == ACCOUNTS
+    assert calls[2][0] == ("GET", f"https://{PHONE}/cgi-bin/api-get_accounts")
+    assert "data" not in calls[2][1]
 
 
 @pytest.mark.asyncio
@@ -381,6 +417,11 @@ async def test_unknown_model_poll_only_and_auth_stop(local_hass):
         coordinator.data = await coordinator._async_update_data()
         assert settings_for("WP825") == {} and not coordinator.control
         assert not phone_controls(coordinator, "number")
+        assert coordinator.legacy_status
+        api.async_get_values.assert_not_called()
+        api.async_get_wifi_status.assert_not_called()
+        api.async_get_battery_status.assert_not_called()
+        assert not any("voicemail" in e.name for e in phone_sensors(coordinator))
         api.async_get_accounts.side_effect = InvalidAuth("denied")
         with pytest.raises(ConfigEntryAuthFailed):
             await coordinator._async_update_data()
@@ -539,6 +580,7 @@ async def test_wp825_missing_vendor_requires_discovered_identity(
             assert not result["data"]["phone_control"]
             assert result["data"]["username"] == "user"
             api.async_login.assert_awaited_once()
+            api.async_get_values.assert_not_called()
         api.async_set_values.assert_not_called()
         session.close.assert_awaited_once()
 

@@ -37,7 +37,7 @@ tested PBX integration or a change to the upstream UCM pull request.
 ## Install the beta and enroll
 
 1. In HACS / Marketplace select Grandstream Home in the contributor's fork,
-   enable pre-releases, choose v1.0.3-beta.10, then restart HA. Retain your normal
+   enable pre-releases, choose v1.0.3-beta.11, then restart HA. Retain your normal
    backup and keep beta 4 available for rollback.
 2. Verify the existing UCM health, extensions, trunks and SNMP readings.
    Inspect **Zero Config phones** under the UCM device's diagnostics. Discovery
@@ -68,9 +68,9 @@ tested PBX integration or a change to the upstream UCM pull request.
    only after monitoring works. Some properties are unavailable depending on
    firmware and user permissions. Test a reversible setting such as brightness
    once and verify the actual phone. Zero Config may overwrite runtime settings
-   at its next provisioning; there are no UCM configuration writes in beta 10.
+   at its next provisioning; there are no UCM configuration writes in beta 11.
 
-## Handset web credentials (beta 10)
+## Handset web credentials (beta 11)
 
 Enrollment uses a single login form for existing handset web credentials.
 No password generation, administrator bootstrap, password-reset endpoint,
@@ -87,6 +87,17 @@ that every GXV34xx firmware behaves identically. The default is therefore
 read-only role. The adapter restricts its requests to read-only endpoints;
 there is no automatic escalation or fallback. The [vendor API guide](https://documentation.grandstream.com/knowledge-base/gxv34xx-web-api-user-guide/)
 documents the identity. Physical Home Assistant enrollment subsequently succeeded with certificate verification disabled. Ongoing polling and certificate-pin enrollment still require physical validation.
+
+### WP825 (legacy web API)
+
+The physical WP825 web application uses form POST requests to
+`/cgi-bin/api-get_accounts` with `registered=true`, unlike the WP826-style
+GET route. It uses `api.values.get` rather than `config_get` for settings.
+Beta 11 uses only the legacy status routes: no settings read, voicemail,
+battery, Wi-Fi sensor or control is exposed until the corresponding API
+and response have been validated. Registration and call-state monitoring
+remain experimental pending a successful authenticated hardware test.
+Do not switch to admin merely because the legacy endpoint is incompatible.
 
 ### Other supported handsets
 
@@ -177,7 +188,7 @@ On a segmented LAN, provision and test one handset at a time.
 Reconfigure UCM to turn off handset discovery. Remove or disable handset
 entries to stop polling; no device callbacks are installed. If you changed handset credentials manually, manage them through the UCM
 or handset configuration; removing an HA entry does not undo a password change.
-Beta 5 does not support SHA-256 pin enrollment; keep beta 10 or reconfigure
+Beta 5 does not support SHA-256 pin enrollment; keep beta 11 or reconfigure
 using the trusted certificate path before proceeding with a downgrade. Before downgrading to beta 4 remove the new phone
 entries (the older version does not recognize PHONE); existing UCM, GDS/GSC
 and NAS entries are untouched.

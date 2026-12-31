@@ -30,6 +30,7 @@ from .const import (
 )
 from .phone import CONF_MANAGED_ACCOUNTS, find_pbx, safe_accounts
 from .phone_api import (
+    LEGACY_STATUS_MODELS,
     AccountLocked,
     GrandstreamClient,
     GrandstreamError,
@@ -137,7 +138,12 @@ async def phone_auth(flow, user_input):
                 )
                 if gxv
                 else GrandstreamClient(
-                    session, host, username, password, verify_ssl=transport
+                    session,
+                    host,
+                    username,
+                    password,
+                    verify_ssl=transport,
+                    legacy_status=expected_model in LEGACY_STATUS_MODELS,
                 )
             )
             try:
@@ -170,6 +176,19 @@ async def phone_auth(flow, user_input):
                 elif control and model not in VERIFIED_MODELS:
                     errors["base"] = "phone_unverified_control"
                 else:
+                    if (
+                        not gxv
+                        and model in LEGACY_STATUS_MODELS
+                        and expected_model not in LEGACY_STATUS_MODELS
+                    ):
+                        client = GrandstreamClient(
+                            session,
+                            host,
+                            username,
+                            password,
+                            verify_ssl=transport,
+                            legacy_status=True,
+                        )
                     info = await client.async_login()
                     mac = normalize_mac(info.mac)
                     expected_mac = (
@@ -183,7 +202,7 @@ async def phone_auth(flow, user_input):
                         accounts = safe_accounts(await client.async_get_accounts())
                         if gxv:
                             await client.async_get_uptime()
-                        else:
+                        elif model not in LEGACY_STATUS_MODELS:
                             await client.async_get_values(["334"])
                         pbx_id, slots = find_pbx(flow.hass, mac, host, accounts)
                         pbx = (

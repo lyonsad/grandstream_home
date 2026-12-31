@@ -3,20 +3,20 @@
 from __future__ import annotations
 
 from homeassistant.components.binary_sensor import (
-    BinarySensorEntity,
     BinarySensorDeviceClass,
+    BinarySensorEntity,
 )
 from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.components.select import SelectEntity
 from homeassistant.components.sensor import (
-    SensorEntity,
     SensorDeviceClass,
+    SensorEntity,
     SensorStateClass,
 )
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.const import EntityCategory, PERCENTAGE, UnitOfTime
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTime
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .phone import PhoneCoordinator, Setting
 
@@ -237,7 +237,7 @@ def phone_sensors(coordinator):
         )
     if local_slots(coordinator) or not coordinator.accounts:
         result.append(PhoneMetric(coordinator, "call_state", "Call state"))
-    for slot in [] if coordinator.gxv else local_slots(coordinator):
+    for slot in local_slots(coordinator) if coordinator.has_voicemail else []:
         result.append(
             PhoneMetric(
                 coordinator, "voicemail", f"Account {slot} unread voicemail", slot=slot

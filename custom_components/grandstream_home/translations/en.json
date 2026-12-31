@@ -51,7 +51,7 @@
             "phone_tls_handshake": "The HTTPS handshake failed. Check that HTTPS is enabled on the handset and that its TLS settings are compatible.",
             "phone_connection": "The handset API could not be read. Check its IP, HTTPS firewall rule, certificate and firmware compatibility.",
             "phone_invalid_fingerprint": "Enter the 64 hexadecimal digits of a SHA-256 certificate fingerprint, or leave it blank.",
-            "phone_permission_denied": "Login succeeded, but the account cannot read the required phone data. Check its web account permissions."
+            "phone_permission_denied": "Login succeeded, but the handset refused a required read. Check account permissions and whether this firmware supports the selected API."
         },
         "flow_title": "{name}",
         "step": {
