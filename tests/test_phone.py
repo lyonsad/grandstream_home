@@ -380,8 +380,7 @@ async def test_discovery_flow_does_not_contact_phones(local_hass):
     ) as session:
         result = await flow.async_step_integration_discovery({**ROW, "mac": MAC})
         assert (
-            result["type"] == FlowResultType.FORM
-            and result["step_id"] == "phone_enrollment"
+            result["type"] == FlowResultType.FORM and result["step_id"] == "phone_auth"
         )
         assert flow.unique_id == UID
         session.assert_not_called()
@@ -442,10 +441,6 @@ async def test_gxv_discovered_flow_enrolls_only_readonly(local_hass):
     flow.context = {"source": "integration_discovery"}
     assert "GXV3470" in GXV_MODELS
     result = await flow.async_step_integration_discovery({**ROW, "model": "GXV3470"})
-    assert result["step_id"] == "phone_enrollment"
-    result = await flow.async_step_phone_enrollment(
-        {"phone_enrollment_mode": "existing"}
-    )
     assert result["step_id"] == "phone_auth"
     from homeassistant.helpers.selector import BooleanSelector
 
@@ -550,221 +545,56 @@ async def test_full_handset_lifecycle_no_gds_path(local_hass):
         session.close.assert_awaited_once()
 
 
-def test_provisioning_password_and_tls_policy():
-    from custom_components.grandstream_home.phone_provisioning import (
-        new_user_password,
-        valid_new_password,
+def test_tls_certificate_pin_policy():
+    from custom_components.grandstream_home.phone_tls import (
         normalized_fingerprint,
         tls_policy,
     )
     import aiohttp
 
-    for model in ("WP826", "GXV3470"):
-        values = {new_user_password(model) for _ in range(16)}
-        assert len(values) == 16
-        assert all(
-            len(value) == 24 and valid_new_password(model, value) for value in values
-        )
-    assert not valid_new_password("WP826", "123")
+    assert tls_policy(True, "") is True
     assert isinstance(tls_policy(False, "AB:" * 31 + "AB"), aiohttp.Fingerprint)
     with pytest.raises(ValueError):
         normalized_fingerprint("1234")
 
 
 @pytest.mark.asyncio
-async def test_direct_bootstrap_only_two_keys_and_no_retry():
-    from custom_components.grandstream_home.phone_api import (
-        BootstrapUncertain,
-        PermissionDenied,
-    )
-    from custom_components.grandstream_home.phone_provisioning import new_user_password
-
-    password = new_user_password("WP826")
-    auth = (
-        {"response": "success", "body": "nonce"},
-        {
-            "response": "success",
-            "body": {
-                "sid": "test",
-                "mac": MAC,
-                "ver": "1.0.3.40",
-                "role": "admin",
-                "defaultAuth": False,
-            },
-        },
-    )
-    disabled = {"configs": [{"pvalue": "8469", "value": "0", "alias": "enableUser"}]}
-    enabled = {"configs": [{"pvalue": "8469", "value": "1", "alias": "enableUser"}]}
-    session, calls = session_responses(*auth, disabled, {"response": "success"})
-    client = GrandstreamClient(
-        session, PHONE, "admin", "dummy", expected_mac=MAC, verify_ssl=True
-    )
-    await client.async_login()
-    await client.async_bootstrap_restricted_user(
-        model="WP826", password=password, replace_enabled=False
-    )
-    assert len(calls) == 4
-    assert calls[-1][0][0] == "PUT"
-    assert calls[-1][1]["json"] == {
-        "alias": {},
-        "pvalue": {"8469": "1", "196": password},
-    }
-    assert "196" not in calls[-2][1]["params"]["pvalues"] and "2" not in calls[-2][1][
-        "params"
-    ]["pvalues"].split(",")
-    session, calls = session_responses(*auth, enabled)
-    client = GrandstreamClient(
-        session, PHONE, "admin", "dummy", expected_mac=MAC, verify_ssl=True
-    )
-    await client.async_login()
-    with pytest.raises(PermissionDenied):
-        await client.async_bootstrap_restricted_user(
-            model="WP826", password=password, replace_enabled=False
-        )
-    assert len(calls) == 3 and all(c[0][0] != "PUT" for c in calls)
-    session, calls = session_responses(*auth, disabled, (401, {}))
-    client = GrandstreamClient(
-        session, PHONE, "admin", "dummy", expected_mac=MAC, verify_ssl=True
-    )
-    await client.async_login()
-    with pytest.raises(BootstrapUncertain):
-        await client.async_bootstrap_restricted_user(
-            model="WP826", password=password, replace_enabled=True
-        )
-    assert len(calls) == 4
-    session, calls = session_responses(*auth)
-    client = GrandstreamClient(
-        session, PHONE, "admin", "dummy", expected_mac=MAC, verify_ssl=False
-    )
-    await client.async_login()
-    with pytest.raises(CannotConnect):
-        await client.async_bootstrap_restricted_user(
-            model="WP826", password=password, replace_enabled=False
-        )
-    assert len(calls) == 2
-
-
-@pytest.mark.asyncio
-async def test_zero_config_guided_flow_verifies_without_writes(local_hass):
-    from custom_components.grandstream_home.phone_config import (
-        MODE,
-        CONFIRM,
-        NEW_PASSWORD,
-    )
+@pytest.mark.parametrize("model", ["GXV3470", "WP825", "WP826"])
+async def test_discovered_user_login_directly_offered_without_provisioning(
+    local_hass, model
+):
+    """No phone contact until user submits the single existing-credential form."""
+    from pathlib import Path
+    import json
 
     flow = GrandstreamConfigFlow()
     flow.hass = local_hass
     flow.context = {"source": "integration_discovery"}
-    assert (await flow.async_step_integration_discovery(ROW))[
-        "step_id"
-    ] == "phone_enrollment"
-    assert (await flow.async_step_phone_enrollment({MODE: "zero_config"}))[
-        "step_id"
-    ] == "phone_zero_config"
-    password = flow._phone_new_password
-    api = fake_handset()
-    session = AsyncMock()
-    with (
-        patch(
-            "custom_components.grandstream_home.phone_config.async_create_clientsession",
-            return_value=session,
-        ) as make_session,
-        patch(
-            "custom_components.grandstream_home.phone_config.GrandstreamClient",
-            return_value=api,
-        ) as client,
-        patch(
-            "custom_components.grandstream_home.phone_config.async_get_model_info",
-            return_value={"model": "WP826", "vendor_name": "Grandstream"},
-        ),
-    ):
-        result = await flow.async_step_phone_zero_config(
-            {NEW_PASSWORD: password, CONFIRM: False}
-        )
-        assert result["errors"][CONFIRM] == "phone_confirm_provisioning"
-        make_session.assert_not_called()
-        result = await flow.async_step_phone_zero_config(
-            {NEW_PASSWORD: password, CONFIRM: True, "verify_ssl": True}
-        )
-        assert result["type"] == FlowResultType.CREATE_ENTRY
-        assert (
-            result["data"]["username"] == "user"
-            and result["data"]["password"] != password
-        )
-        assert client.call_args.args[2:4] == ("user", password)
-        assert (
-            not api.async_set_values.called
-            and not api.async_bootstrap_restricted_user.called
-        )
-
-
-@pytest.mark.asyncio
-async def test_admin_bootstrap_only_stores_verified_user_and_never_replays(local_hass):
-    from custom_components.grandstream_home.phone_config import (
-        MODE,
-        CONFIRM,
-        NEW_PASSWORD,
-        REPLACE,
-        ADMIN_PASSWORD,
+    with patch(
+        "custom_components.grandstream_home.phone_config.async_create_clientsession"
+    ) as session:
+        result = await flow.async_step_integration_discovery({**ROW, "model": model})
+        assert result["step_id"] == "phone_auth"
+        session.assert_not_called()
+    fields = {str(key): key for key in result["data_schema"].schema}
+    assert fields["username"].default() == "user"
+    assert not callable(fields["password"].default)
+    assert set(fields) == (
+        {"host", "username", "password", "verify_ssl", "phone_fingerprint"}
+        | ({"phone_control"} if model == "WP826" else set())
     )
-    from custom_components.grandstream_home.phone_api import BootstrapUncertain
-
-    flow = GrandstreamConfigFlow()
-    flow.hass = local_hass
-    flow.context = {"source": "integration_discovery"}
-    await flow.async_step_integration_discovery(ROW)
-    result = await flow.async_step_phone_enrollment({MODE: "bootstrap"})
-    assert result["step_id"] == "phone_admin_bootstrap"
-    password = flow._phone_new_password
-    admin = fake_handset()
-    admin.async_login.return_value = LoginInfo(MAC, "1.0.3.40", "admin", False)
-    admin.async_bootstrap_restricted_user.side_effect = BootstrapUncertain(
-        "not confirmed"
+    translations = (
+        Path(__file__).parents[1]
+        / "custom_components"
+        / "grandstream_home"
+        / "translations"
     )
-    user = fake_handset()
-    session = AsyncMock()
-    with (
-        patch(
-            "custom_components.grandstream_home.phone_config.async_create_clientsession",
-            return_value=session,
-        ),
-        patch(
-            "custom_components.grandstream_home.phone_config.GrandstreamClient",
-            side_effect=[admin, user],
-        ) as client,
-        patch(
-            "custom_components.grandstream_home.phone_config.async_get_model_info",
-            return_value={"model": "WP826", "vendor_name": "Grandstream"},
-        ),
-    ):
-        result = await flow.async_step_phone_admin_bootstrap(
-            {
-                ADMIN_PASSWORD: "sample-admin",
-                NEW_PASSWORD: password,
-                CONFIRM: True,
-                REPLACE: True,
-            }
-        )
-        assert result["step_id"] == "phone_bootstrap_verify"
-        assert "sample-admin" not in repr(result)
-        assert admin.async_bootstrap_restricted_user.await_count == 1
-        admin.async_logout.assert_awaited_once()
-        result = await flow.async_step_phone_admin_bootstrap(
-            {
-                ADMIN_PASSWORD: "sample-admin",
-                NEW_PASSWORD: password,
-                CONFIRM: True,
-                REPLACE: True,
-            }
-        )
-        assert result["step_id"] == "phone_bootstrap_verify"
-        assert admin.async_bootstrap_restricted_user.await_count == 1
-        result = await flow.async_step_phone_bootstrap_verify(
-            {NEW_PASSWORD: password, CONFIRM: True}
-        )
-        assert result["type"] == FlowResultType.CREATE_ENTRY
-        assert result["data"]["username"] == "user"
-        assert "sample-admin" not in repr(result["data"])
-        assert result["data"]["password"] != password
-        assert client.call_args.args[2:4] == ("user", password)
-        assert not user.async_bootstrap_restricted_user.called
+    for lang in ("en", "zh-Hans"):
+        strings = json.loads((translations / f"{lang}.json").read_text())["config"][
+            "step"
+        ]
+        assert set(fields) <= set(strings["phone_auth"]["data"])
+        assert "phone_enrollment" not in strings
+        assert "phone_admin_bootstrap" not in strings
+    assert not hasattr(flow, "async_step_phone_zero_config")
+    assert not hasattr(GrandstreamClient, "async_bootstrap_restricted_user")

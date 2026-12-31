@@ -47,11 +47,7 @@
             "phone_unverified_control": "This model does not have validated settings controls. Turn controls off to try read-only monitoring.",
             "phone_connection": "The handset API could not be read. Check its IP, HTTPS firewall rule, certificate and firmware compatibility.",
             "phone_invalid_fingerprint": "Enter the 64 hexadecimal digits of a SHA-256 certificate fingerprint, or leave it blank.",
-            "phone_password_policy": "Use 16–32 characters with upper/lowercase letters and digits; GXV also requires a special character (!@#%).",
-            "phone_confirm_provisioning": "Confirm the indicated action before continuing.",
-            "phone_bootstrap_unsupported": "This direct bootstrap is not supported on the authenticated model, firmware or role. Use guided Zero Config instead.",
-            "phone_user_exists": "User access is already enabled; use its existing password or explicitly authorize replacing it.",
-            "phone_restricted_role": "The login did not verify a restricted user role. No admin credential was saved."
+            "phone_permission_denied": "Login succeeded, but the account cannot read the required phone data. Check its web account permissions."
         },
         "flow_title": "{name}",
         "step": {
@@ -161,7 +157,7 @@
             },
             "phone_auth": {
                 "title": "Grandstream handset",
-                "description": "Enroll the phone with its own local web account. Prefer user rather than admin. Polling only: no Action URLs or provisioning changes. WP826, GRP2602P and GRP2612P have reference-tested controls; other models are experimental monitoring-only. GXV34xx firmware 1.0.5.35+ uses the documented read-only API (requires UCM discovery); enter its configured API username.",
+                "description": "Use the phone's existing web account, preferably the restricted user rather than admin. For UCM-managed phones, configure End-user Password under Device Management → Zero Config → edit the individual phone → Advanced → Maintenance, then Save and Update. Enable User Web Access on the handset if disabled (GXV: System Settings → Security Settings; WP8xx: Maintenance → Security Settings). Keep HTTPS enabled and use the non-default web credentials, not the UCM API or SIP password. GXV34xx requires discovery and uses an experimental read-only API; if the restricted login cannot access it, use only an existing configured API account. Enrollment verifies the login and reads data; it never changes passwords or phone provisioning.",
                 "data": {
                     "host": "Handset IP address",
                     "username": "Handset web username",
@@ -171,51 +167,11 @@
                     "phone_fingerprint": "SHA-256 handset certificate fingerprint (optional)"
                 },
                 "data_description": {
-                    "password": "Leave blank on reconfigure only if IP, username and TLS setting are unchanged.",
+                    "password": "Enter the phone's web password. Leave blank on reconfigure only if IP, username and TLS settings are unchanged.",
                     "verify_ssl": "Verify the phone’s HTTPS certificate. Leave on unless using an independently verified certificate fingerprint or a trusted, isolated network.",
                     "phone_control": "Off = read-only monitoring. On = allow supported display and sound settings to be changed by Home Assistant.",
-                    "phone_fingerprint": "Use a fingerprint obtained independently from the handset certificate. This pins the certificate instead of CA validation. A changed certificate requires reconfiguration."
-                }
-            },
-            "phone_enrollment": {
-                "title": "Handset enrollment",
-                "description": "Choose how to enroll the discovered handset. Existing credentials are the default. Guided UCM provisioning avoids retaining administrator passwords. Direct bootstrap is explicitly experimental and limited to tested API families.",
-                "data": {
-                    "phone_enrollment_mode": "Enrollment method"
-                }
-            },
-            "phone_zero_config": {
-                "title": "Provision restricted web access in Zero Config",
-                "description": "For {model} at {host}, open UCM Device Management → Zero Config → Edit this individual phone → Advanced Settings → Modify Custom Settings. Verify the device's MAC and use the exact model template. Set P8469 to 1 (enable user web access) and P196 to the password below (reveal/copy the field). Do not change P2 or any SIP settings. Save and Update only this phone. If its fixed user account already has a password, use existing-credential enrollment instead unless you intend to replace it. Confirm after provisioning finishes.",
-                "data": {
-                    "new_user_password": "Generated restricted-user password (reveal and copy to UCM)",
-                    "verify_ssl": "Verify TLS certificate",
-                    "phone_fingerprint": "SHA-256 certificate fingerprint (optional)",
-                    "confirm_user_provisioning": "I applied these settings to this phone and want to verify user login"
-                },
-                "data_description": {
-                    "verify_ssl": "Validate the handset’s HTTPS certificate. Use a trusted certificate or independently verified fingerprint.",
-                    "phone_fingerprint": "Optional SHA-256 certificate pin, obtained independently from the handset.",
-                    "confirm_user_provisioning": "Confirm after the individual phone has finished provisioning; HA will only verify the restricted login."
-                }
-            },
-            "phone_admin_bootstrap": {
-                "title": "Temporary administrator bootstrap (experimental)",
-                "description": "For {model} at {host}, enter the phone's existing admin password (including one copied from your UCM, if you already manage it there). HA will validate identity, exact supported firmware and TLS, then submit only P8469 and P196 once. This changes the fixed user account, not the admin password. Use a trusted certificate or independently obtained SHA-256 fingerprint. Keep the corresponding per-device Zero Config settings synchronized. Do not use this to reset active credentials without approval.",
-                "data": {
-                    "temporary_admin_password": "Existing handset admin password (temporary; not stored)",
-                    "new_user_password": "New generated user password (reveal/copy and retain before applying)",
-                    "phone_fingerprint": "SHA-256 certificate fingerprint (optional)",
-                    "replace_existing_user": "Also replace the existing user password if user access is already enabled",
-                    "confirm_user_provisioning": "I authorize these two handset settings to be changed once"
-                }
-            },
-            "phone_bootstrap_verify": {
-                "title": "Verify new restricted user",
-                "description": "Credential change result: {result}. No further writes will be made. Use the password shown below to verify the restricted user login once; if verification fails, check the phone and UCM template rather than trying administrator credentials. Only the verified restricted credential is saved. Keep the new password in the per-device Zero Config template to prevent a future overwrite.",
-                "data": {
-                    "new_user_password": "Restricted user password",
-                    "confirm_user_provisioning": "Verify this restricted user login"
+                    "phone_fingerprint": "Use a fingerprint obtained independently from the handset certificate. This pins the certificate instead of CA validation. A changed certificate requires reconfiguration.",
+                    "username": "Prefer the existing restricted user account. GXV34xx may require its configured API username; do not use SIP credentials."
                 }
             }
         }

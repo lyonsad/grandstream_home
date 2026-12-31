@@ -40,7 +40,7 @@ from .phone_api import (
     async_get_model_info,
     base_url,
 )
-from .phone_provisioning import tls_policy
+from .phone_tls import tls_policy
 from .phone_gxv import GXVClient, GXV_MODELS
 from .phone_inventory import VERIFIED_MODELS, account_ownership, phone_unique_id
 from .utils import decrypt_password

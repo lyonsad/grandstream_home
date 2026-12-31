@@ -37,24 +37,25 @@ tested PBX integration or a change to the upstream UCM pull request.
 ## Install the beta and enroll
 
 1. In HACS / Marketplace select Grandstream Home in the contributor's fork,
-   enable pre-releases, choose v1.0.3-beta.6, then restart HA. Retain your normal
+   enable pre-releases, choose v1.0.3-beta.7, then restart HA. Retain your normal
    backup and keep beta 4 available for rollback.
 2. Verify the existing UCM health, extensions, trunks and SNMP readings.
    Inspect **Zero Config phones** under the UCM device's diagnostics. Discovery
-   notifications appear under Settings → Devices & Services. If no inventory
+   notifications appear under Settings → Devices & Services. Refresh the browser after
+   updating if new setup labels or instructions are missing. If no inventory
    appears, check the existing HTTPS API account permissions and optional
    Discover handsets setting under Reconfigure; do not grant call control or
    admin indiscriminately. A denied action leaves UCM health functioning.
 3. Open a discovered phone or manually add a device of type PHONE. Enable the
-   handset's HTTPS web interface and choose an enrollment method (below). Enter
-   its own non-default web account if it already exists.
-   The WP8x6/GRP implementation defaults to the restricted `user` account.
-   The GXV34xx vendor API uses its configured web API login (documented default
+   handset's HTTPS web interface and enter its existing web credentials.
+   Prefer a restricted user account. See the setup guidance below.
+   All discovered handsets default to the restricted `user` account.
+   The GXV34xx vendor API uses its configured web API login (documented example
    username `gmiadmin`); enter the actual configured credential, not the UCM
    password. Verify TLS using trusted device certificates if available.
    An independently verified SHA-256 certificate fingerprint can be supplied
    instead of CA verification. Disabling verification is an explicit choice only
-   on a trusted isolated LAN and is not accepted for temporary admin bootstrap.
+   on a trusted isolated LAN.
    Manual enrollment without an existing inventory match uses the WP8x6-style
    API; GXV34xx requires discovery to establish the expected device MAC first.
 4. Leave controls **off** initially. The supported handset models report
@@ -65,58 +66,39 @@ tested PBX integration or a change to the upstream UCM pull request.
    only after monitoring works. Some properties are unavailable depending on
    firmware and user permissions. Test a reversible setting such as brightness
    once and verify the actual phone. Zero Config may overwrite runtime settings
-   at its next provisioning; there are no UCM configuration writes in beta 6.
+   at its next provisioning; there are no UCM configuration writes in beta 7.
 
-## Restricted-account enrollment (beta 6)
+## Handset web credentials (beta 7)
 
-For a discovered, recognized handset, choose one of three paths:
+Enrollment uses a single login form for existing handset web credentials.
+No password generation, administrator bootstrap, password-reset endpoint,
+or writes to handset or UCM configuration occur during setup.
 
-* **Existing web login**: use an existing handset-specific restricted account.
-  No provisioning occurs. Verify the role and permissions on the phone.
-* **Provision restricted user in UCM (guided)**: generates a unique masked
-  password to copy to the UCM. Open Device Management → Zero Config, edit
-  that individual handset, then Advanced Settings → Modify Custom Settings →
-  Add New Field. Set the following P-values, save and explicitly update the
-  handset. Wait for provisioning to complete before confirming in HA. This
-  preserves the setting through future provisioning. Never change the global
-  template or other handsets merely to enroll one phone.
+For a UCM-managed handset without a suitable restricted account:
 
-  | Vendor P-value | Setting |
-  | --- | --- |
-  | P8469 | User web access enabled (1) |
-  | P196 | Existing fixed end-user account password (new unique value) |
+1. Navigate to Device Management → Zero Config. Edit that individual phone,
+   then Advanced → Maintenance. Check **End-user Password**, enter a strong
+   unique password, save and update only that phone. The existing account
+   is normally named `user`. If the account already has a password, use it
+   rather than overwriting it without checking other users.
+2. Ensure **Enable User Web Access** is enabled. On GXV34xx, this is under
+   System Settings → Security Settings → Web/SSH Access; on WP810/WP822/WP825,
+   Maintenance → Security Settings → Security. If no matching Zero Config
+   template option is available, P8469=1 enables user web access on the
+   verified models, and End-user Password corresponds to P196. Do not
+   change P2 (administrator password), SIP credentials, or unrelated devices.
+3. Keep HTTPS enabled and use a trusted certificate or an independently
+   verified SHA-256 certificate fingerprint. After provisioning completes,
+   enroll the handset using the restricted web login. The integration verifies
+   that the login works and required reads are available. GXV34xx restricted
+   API role compatibility is not yet verified; do not repeatedly attempt
+   invalid credentials, and do not automatically fall back to admin.
 
-  This updates the existing fixed `user` account, not a newly named account.
-  Do not overwrite an existing user password without checking who uses it.
-  The admin password (P2) and SIP account credentials are not changed.
-  The HA flow only attempts the restricted login after you confirm that you
-  applied the change. For GXV34xx the vendor web API's ability to accept a
-  restricted user login still needs hardware validation; no fallback to admin
-  is performed. Use the existing web API login path if appropriate.
-* **Temporary admin bootstrap (experimental)**: only WP826 firmware 1.0.3.40,
-  GRP2602P firmware 1.0.7.74 and GRP2612P firmware 1.0.15.23. Supply the
-  handset's existing non-default administrator password in HA (for instance
-  from your authorized UCM configuration) and either a trusted certificate or
-  independently verified SHA-256 pin. The flow checks vendor, model, MAC,
-  firmware and administrator role, confirms your explicit consent and does
-  not replace an already enabled end-user password without separate consent.
-  It sends only the two P-values above to the handset once; if the result is
-  uncertain, the flow moves to verification without repeating the write.
-  The admin password is used transiently and never saved to HA's config
-  entry. The resulting entry retains only the verified restricted login.
-  UCM provisioning can overwrite this local change, so the guided UCM path
-  is preferable for managed phones. Direct password writes have synthetic
-  test coverage only; do not treat this as proven on physical devices.
-
-The P-values and password policy were checked against the official
-[Grandstream configuration template archive dated December 15, 2026](https://www.grandstream.com/hubfs/Support%20Tools/config-template-12152026.zip):
-GXV34x0 1.0.5.47, WP8x5 1.0.11.83, WP8x6 1.0.3.40, GRP260x 1.0.7.74,
-GRP26xx 1.0.15.23. See the vendor's [Zero Config guide](https://documentation.grandstream.com/knowledge-base/zero-config-guide/)
-for individual-device custom settings. The public HTTPS API does not
-document a supported way to retrieve stored Zero Config admin passwords or
-write these template fields. HA does not scrape the UCM, retrieve secrets
-from it, or change its configuration. Bootstrapping is never automatic.
-Do not send credentials in logs, diagnostics, screenshots or support tickets.
+The official [Zero Config guide](https://documentation.grandstream.com/knowledge-base/zero-config-guide/)
+and the [GXV34xx release notes](https://firmware.grandstream.com/Release_Note_GXV34xx_1.0.5.26.pdf#page=19)
+describe these device-side options. The public UCM HTTPS API does not document
+credential retrieval or template writes. Keep all credentials out of shared
+screenshots, logs and support tickets.
 
 ## Deleted PBX extensions
 
@@ -130,7 +112,7 @@ that referenced a genuinely deleted extension.
 
 ## Compatibility and limitations
 
-| Models | Beta 6 support | Evidence |
+| Models | Beta 7 support | Evidence |
 | --- | --- | --- |
 | WP826, GRP2602P, GRP2612P | Polling, opt-in display and sound controls | Reference project tested its own implementation; this port tested with synthetic API fixtures only |
 | GXV3450/3470/3480 firmware 1.0.5.35+ | Experimental documented read-only HTTPS API: uptime, firmware, account status, standalone phone status | Vendor API documentation and synthetic responses; no physical test of this adapter |
@@ -166,10 +148,9 @@ On a segmented LAN, provision and test one handset at a time.
 ## Rollback
 
 Reconfigure UCM to turn off handset discovery. Remove or disable handset
-entries to stop polling; no device callbacks are installed. If you opted into credential provisioning,
-restore any previous end-user settings through authorized handset or UCM
-configuration; removing an HA entry does not undo the handset password change.
-Beta 5 does not support SHA-256 pin enrollment; keep beta 6 or reconfigure
+entries to stop polling; no device callbacks are installed. If you changed handset credentials manually, manage them through the UCM
+or handset configuration; removing an HA entry does not undo a password change.
+Beta 5 does not support SHA-256 pin enrollment; keep beta 7 or reconfigure
 using the trusted certificate path before proceeding with a downgrade. Before downgrading to beta 4 remove the new phone
 entries (the older version does not recognize PHONE); existing UCM, GDS/GSC
 and NAS entries are untouched.
@@ -180,8 +161,8 @@ The beta uses the existing UCM regression tests plus synthetic tests covering
 handset enrollment, mixed-PBX account ownership, no duplicate phone/extension
 telemetry, authentication/MAC validation, certificate and redirect policy,
 write read-back and no replay, UCM permission denial isolation, documented
-GXV challenge-response and uptime, guarded credential enrollment,
-non-replay of password changes, certificate pins, safe extension retirement,
+GXV challenge-response and uptime, single-step existing-credential enrollment, certificate pins,
+safe extension retirement,
 and setup/unload across all new platforms.
 These do not establish live phone compatibility. Hardware validation is the
 next step, not a condition silently assumed complete.

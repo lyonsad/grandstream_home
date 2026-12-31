@@ -61,14 +61,7 @@ from .const import (
 )
 from .error import GrandstreamError, GrandstreamHAControlDisabledError
 from .ucm_api import UCMClient, UCMError
-from .phone_config import (
-    discover_phone,
-    phone_auth,
-    phone_enrollment,
-    phone_zero_config,
-    phone_admin_bootstrap,
-    phone_bootstrap_verify,
-)
+from .phone_config import discover_phone, phone_auth
 from .ucm_snmp import UCMSNMPClient, UCMSNMPError
 from .utils import (
     decrypt_password,
@@ -188,18 +181,6 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_phone_auth(self, user_input=None):
         return await phone_auth(self, user_input)
-
-    async def async_step_phone_enrollment(self, user_input=None):
-        return await phone_enrollment(self, user_input)
-
-    async def async_step_phone_zero_config(self, user_input=None):
-        return await phone_zero_config(self, user_input)
-
-    async def async_step_phone_admin_bootstrap(self, user_input=None):
-        return await phone_admin_bootstrap(self, user_input)
-
-    async def async_step_phone_bootstrap_verify(self, user_input=None):
-        return await phone_bootstrap_verify(self, user_input)
 
     async def async_step_ucm_auth(
         self, user_input: dict[str, Any] | None = None
