@@ -269,6 +269,7 @@ def phone_sensors(coordinator):
             ("cpe_version", "CPE version"),
             ("boot_version", "Boot version"),
             ("kernel_version", "Kernel version"),
+            ("recovery_version", "Recovery version"),
             ("security_version", "Security version"),
             ("network_connection", "Network connection"),
         ):
@@ -285,6 +286,19 @@ def phone_sensors(coordinator):
                     diagnostic=True,
                 )
             )
+    if (
+        coordinator.wp820
+        and (coordinator.data or {}).get("user_space_used") is not None
+    ):
+        result.append(
+            PhoneMetric(
+                coordinator,
+                "user_space_used",
+                "User storage used",
+                unit=PERCENTAGE,
+                diagnostic=True,
+            )
+        )
     if coordinator.has_wifi:
         result.append(
             PhoneMetric(coordinator, "wifi_signal", "Wi-Fi signal", diagnostic=True)

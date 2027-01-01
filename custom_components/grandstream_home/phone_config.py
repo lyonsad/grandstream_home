@@ -45,6 +45,7 @@ from .phone_api import (
 from .phone_gxv import GXV_MODELS, GXVClient
 from .phone_inventory import PHONE_MODEL, VERIFIED_MODELS, phone_ip, phone_unique_id
 from .phone_tls import normalized_fingerprint, tls_policy
+from .phone_wp820 import WP820_MODELS, WP820Client
 from .utils import decrypt_password, encrypt_password
 
 
@@ -74,7 +75,8 @@ async def phone_auth(flow, user_input):
     reauth = flow.source == config_entries.SOURCE_REAUTH
     expected_model = current.get(CONF_PRODUCT_MODEL) or flow._phone_expected_model
     expected_mac = current.get(CONF_PHONE_MAC) or flow._phone_expected_mac
-    gxv = expected_model in GXV_MODELS
+    wp820 = expected_model in WP820_MODELS
+    gxv = expected_model in GXV_MODELS or wp820
     if user_input is not None:
         host = phone_ip(current.get(CONF_HOST) if reauth else user_input.get(CONF_HOST))
         username = user_input.get(CONF_USERNAME, "").strip()
@@ -127,14 +129,24 @@ async def phone_auth(flow, user_input):
                 else aiohttp.DummyCookieJar(),
                 auto_cleanup=False,
             )
+            wp820_native_session = (
+                async_create_clientsession(
+                    flow.hass,
+                    cookie_jar=aiohttp.CookieJar(unsafe=True),
+                    auto_cleanup=False,
+                )
+                if wp820
+                else None
+            )
             client = (
-                GXVClient(
+                (WP820Client if wp820 else GXVClient)(
                     session,
                     host,
                     username,
                     password,
                     verify_ssl=transport,
                     expected_mac=expected_mac,
+                    **({"native_session": wp820_native_session} if wp820 else {}),
                 )
                 if gxv
                 else GrandstreamClient(
@@ -259,7 +271,11 @@ async def phone_auth(flow, user_input):
                 errors["base"] = "phone_locked"
             except InvalidAuth:
                 errors["base"] = (
-                    "phone_gxv_invalid_auth" if gxv else "phone_invalid_auth"
+                    "phone_wp820_invalid_auth"
+                    if wp820
+                    else "phone_gxv_invalid_auth"
+                    if gxv
+                    else "phone_invalid_auth"
                 )
             except PermissionDenied:
                 errors["base"] = "phone_permission_denied"
@@ -276,6 +292,8 @@ async def phone_auth(flow, user_input):
                     await client.async_logout()
                 finally:
                     await session.close()
+                    if wp820_native_session is not None:
+                        await wp820_native_session.close()
     defaults = user_input or current
     schema = {
         vol.Required(

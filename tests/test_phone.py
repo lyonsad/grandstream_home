@@ -1190,3 +1190,139 @@ async def test_discovered_user_login_directly_offered_without_provisioning(
         assert "phone_admin_bootstrap" not in strings
     assert not hasattr(flow, "async_step_phone_zero_config")
     assert not hasattr(GrandstreamClient, "async_bootstrap_restricted_user")
+
+
+@pytest.mark.asyncio
+async def test_wp820_documented_challenge_and_identity():
+    from custom_components.grandstream_home.phone_wp820 import WP820Client
+
+    client = WP820Client(
+        AsyncMock(), PHONE, "gmiadmin", "dummy", verify_ssl=True, expected_mac=MAC
+    )
+    client._native_token = "synthetic-token"
+    network = json.dumps({"mac": MAC, "ethstatus": "0", "wifistatus": "1"})
+    client._manager = AsyncMock(
+        side_effect=[
+            "Response=Success\nProduct=WP820\nVendor=Grandstream Networks, Inc.\nauthType=0",
+            "-123456",
+            "Response=Success\nNeedchange=0",
+            network,
+            network,
+            json.dumps({"InternalTotal": "100 MB", "InternalFree": "80 MB"}),
+        ]
+    )
+    client._external_challenge = AsyncMock(return_value="-123456")
+    client._get = AsyncMock(
+        side_effect=[
+            None,
+            {
+                "response": "success",
+                "body": {
+                    "mac": MAC,
+                    "vendor_name": "Grandstream",
+                    "68": "1.0.7.90",
+                    "hw_rev": "V1.2A",
+                    "boot_rev": "1.0.6.5",
+                    "kernel_rev": "1.0.6.16",
+                    "recovery_rev": "1.0.4.3",
+                    "private": "do not expose",
+                },
+            },
+            {"response": "success", "body": ACCOUNTS},
+        ]
+    )
+    info = await client.async_login()
+    assert info.mac == MAC and info.firmware == "1.0.7.90"
+    assert client._get.await_args_list[0].args[1] == {
+        "Username": "gmiadmin",
+        "Secret": hashlib.md5(
+            b"gmiadmin:-123456:dummy", usedforsecurity=False
+        ).hexdigest(),
+    }
+    assert client._manager.await_args_list[2].kwargs["params"] == {
+        "Username": hashlib.sha256(b"admin:-123456").hexdigest(),
+        "Secret": hashlib.sha256(b"admin:-123456:dummy").hexdigest(),
+        "t": "sha",
+        "src": "web",
+    }
+    assert await client.async_get_native_health() == {
+        "network_connection": "Wi-Fi",
+        "user_space_used": 20.0,
+        "hardware_revision": "V1.2A",
+        "boot_version": "1.0.6.5",
+        "kernel_version": "1.0.6.16",
+        "recovery_version": "1.0.4.3",
+    }
+
+
+@pytest.mark.asyncio
+async def test_wp820_wrong_product_no_credentials_sent():
+    from custom_components.grandstream_home.phone_wp820 import WP820Client
+
+    client = WP820Client(
+        AsyncMock(), PHONE, "gmiadmin", "dummy", verify_ssl=True, expected_mac=MAC
+    )
+    client._manager = AsyncMock(return_value="Response=Success\nProduct=WP825")
+    client._get = AsyncMock()
+    with pytest.raises(InvalidAuth):
+        await client.async_login()
+    client._get.assert_not_awaited()
+
+
+def test_wp820_api_values_request_preserves_colons():
+    from yarl import URL
+
+    url = URL("https://192.0.2.9/cgi-bin/api-values.get").with_query(
+        {"request": "mac:mac_addr:68"}
+    )
+    assert url.raw_query_string == "request=mac:mac_addr:68"
+
+
+@pytest.mark.asyncio
+async def test_wp820_identity_mismatch_cannot_poll():
+    from custom_components.grandstream_home.phone_wp820 import WP820Client
+
+    client = WP820Client(
+        AsyncMock(), PHONE, "gmiadmin", "dummy", verify_ssl=True, expected_mac=MAC
+    )
+    client._native_login_wp820 = AsyncMock(return_value={"mac": MAC})
+    client._external_challenge = AsyncMock(return_value="123456")
+    client._get = AsyncMock(
+        side_effect=[
+            None,
+            {
+                "response": "success",
+                "body": {
+                    "mac": "000B82123457",
+                    "vendor_name": "Grandstream",
+                    "68": "1.0.7.90",
+                },
+            },
+        ]
+    )
+    with pytest.raises(InvalidAuth):
+        await client.async_login()
+    assert client._get.await_count == 2
+    assert not client.authenticated
+
+
+@pytest.mark.asyncio
+async def test_wp820_wrong_native_mac_stops_before_external_login():
+    from custom_components.grandstream_home.phone_wp820 import WP820Client
+
+    client = WP820Client(
+        AsyncMock(), PHONE, "gmiadmin", "dummy", verify_ssl=True, expected_mac=MAC
+    )
+    client._native_token = "synthetic-token"
+    client._manager = AsyncMock(
+        side_effect=[
+            "Response=Success\nProduct=WP820\nVendor=Grandstream Networks, Inc.\nauthType=0",
+            "123456",
+            "Response=Success\nNeedchange=0",
+            json.dumps({"mac": "000B82123457"}),
+        ]
+    )
+    client._get = AsyncMock()
+    with pytest.raises(InvalidAuth):
+        await client.async_login()
+    client._get.assert_not_awaited()

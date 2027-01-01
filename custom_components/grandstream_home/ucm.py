@@ -15,7 +15,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import (
     async_create_clientsession,
     async_get_clientsession,
@@ -27,8 +28,8 @@ from .const import (
     CONF_PASSWORD,
     CONF_PORT,
     CONF_PRODUCT_MODEL,
-    CONF_UCM_PUSH,
     CONF_UCM_DISCOVER_PHONES,
+    CONF_UCM_PUSH,
     CONF_UCM_SNMP,
     CONF_UCM_SNMP_AUTH,
     CONF_UCM_SNMP_PORT,
@@ -501,8 +502,6 @@ async def async_setup_ucm(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if not coordinator.last_update_success:
             return
         for row in (coordinator.data or {}).get("phone_inventory") or []:
-            if row["model"] == "WP820":
-                continue  # Separate authentication protocol; inventory only.
             mac = row["mac"]
             if mac in coordinator._offered_phones:
                 continue

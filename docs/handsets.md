@@ -88,6 +88,33 @@ read-only role. The adapter restricts its requests to read-only endpoints;
 there is no automatic escalation or fallback. The [vendor API guide](https://documentation.grandstream.com/knowledge-base/gxv34xx-web-api-user-guide/)
 documents the identity. Physical Home Assistant enrollment subsequently succeeded with certificate verification disabled. Ongoing polling is validated with certificate verification disabled; certificate-pin enrollment still requires physical validation.
 
+### WP820 (legacy Android web API, experimental)
+
+Grandstream publishes a separate [GXV33xx and WP820 Web API guide](https://documentation.grandstream.com/knowledge-base/gxv33xx-wp820-web-api-guide/).
+The physical WP820 on firmware 1.0.7.90 returns a numeric challenge from
+`/cgi-bin/loginrealm`. Its public `/manager?action=product` identifies WP820.
+Unlike GXV34xx, the documented authentication uses an MD5 challenge token.
+Its native web client uses a separate SHA-256 challenge, cookie jar and CSRF
+header at `/manager`. Physical native login and reads of network, storage
+and uptime were confirmed, including a valid MAC field and Wi-Fi-connected
+state. Network response contains no signal strength, channel or link speed.
+No battery endpoint was identified; the web client has a diagnostic battery
+log, not a verified continuous telemetry endpoint.
+
+Enrollment is discovery-only, read-only, and requires the explicitly
+selected documented administrator-level API credential. Successful
+authentication and exact hardware identity must be established before use.
+Public model/challenge, the documented MD5 login, protected account status,
+firmware, Android, CPE, hardware revision and uptime were confirmed on physical
+firmware 1.0.7.90. WP820 treats percent-encoded colons literally in
+`api-values.get`; use the literal delimiter. The authenticated values response
+contained empty boot/kernel/recovery/security version fields. Native network and storage requests need the separate authenticated native
+session. Exact native MAC must match Zero Config before the external API
+login. Home Assistant enrollment and live polling remain to be tested.
+Battery and Wi-Fi signal statistics are documented on the handset LCD but no
+continuous remote endpoint has been verified for these metrics. No unsupported sensors
+are created.
+
 ### WP825 (legacy web API)
 
 The physical WP825 web application uses form POST requests to
@@ -191,7 +218,8 @@ that referenced a genuinely deleted extension.
 | WP826, GRP2602P, GRP2612P | Polling, opt-in display and sound controls | Reference project tested its own implementation; this port tested with synthetic API fixtures only |
 | GXV3450/3470/3480 firmware 1.0.5.35+ | Experimental documented read-only HTTPS API: uptime, firmware, account status, standalone phone status | Vendor API documentation and synthetic responses; physical GXV3470 API authentication and reads confirmed via local diagnostic; HA enrollment and polling confirmed; GXV3470 native network and firmware metrics verified from HA |
 | WP825 and other models with a matching WP8x6-style API | Experimental read-only monitoring; no settings-control writes | Two physical WP825 model probes verified; firmware omits vendor_name. Known UCM-discovered WP825 identity may proceed to authenticated MAC validation; restricted account reads still need live testing |
-| WP820, older GXV, GHP and other models without compatible API | UCM inventory; direct enrollment may fail safely | Model-specific adapters need separate validation |
+| WP820 firmware 1.0.7.90 | Experimental read-only Android API; no control writes | Physical login/account/uptime/firmware confirmed; HA enrollment and exact MAC verification pending |
+| Older GXV, GHP and other models without compatible API | UCM inventory; direct enrollment may fail safely | Model-specific adapters need separate validation |
 
 The limited user role cannot read live battery percentage on the WP826
 reference firmware. No low-battery event sensor is created without a

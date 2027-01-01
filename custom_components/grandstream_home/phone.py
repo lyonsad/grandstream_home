@@ -44,6 +44,7 @@ from .phone_api import (
 from .phone_gxv import GXV_MODELS, GXVClient
 from .phone_inventory import VERIFIED_MODELS, account_ownership, phone_unique_id
 from .phone_tls import tls_policy
+from .phone_wp820 import WP820_MODELS, WP820Client
 from .utils import decrypt_password
 
 _LOGGER = logging.getLogger(__name__)
@@ -253,14 +254,15 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.native_session = native_session
         self.model = entry.data[CONF_PRODUCT_MODEL]
         self.mac = entry.data[CONF_PHONE_MAC]
-        self.gxv = self.model in GXV_MODELS
+        self.wp820 = self.model in WP820_MODELS
+        self.gxv = self.model in GXV_MODELS or self.wp820
         self.legacy_status = self.model in LEGACY_STATUS_MODELS
         self.tls = tls_policy(
             entry.data.get(CONF_VERIFY_SSL, True),
             entry.data.get(CONF_PHONE_FINGERPRINT),
         )
         self.api = (
-            GXVClient(
+            (WP820Client if self.wp820 else GXVClient)(
                 session,
                 entry.data[CONF_HOST],
                 entry.data[CONF_USERNAME],
@@ -291,10 +293,12 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.closing = False
         self.settings = settings_for(self.model)
         self.control = bool(entry.data.get(CONF_PHONE_CONTROL, False) and self.settings)
-        self.has_wifi = not self.legacy_status and (
+        self.has_wifi = not (self.legacy_status or self.wp820) and (
             self.model.startswith("WP") or self.model.endswith("W")
         )
-        self.has_battery = not self.legacy_status and self.model.startswith("WP")
+        self.has_battery = not (
+            self.legacy_status or self.wp820
+        ) and self.model.startswith("WP")
         self.has_voicemail = not (self.gxv or self.legacy_status)
         self._native_health: dict[str, Any] = {}
         self._native_health_checked: float | None = None
@@ -564,16 +568,22 @@ async def async_setup_phone(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass,
         cookie_jar=(
             aiohttp.CookieJar(unsafe=True)
-            if entry.data[CONF_PRODUCT_MODEL] in GXV_MODELS
+            if entry.data[CONF_PRODUCT_MODEL] in GXV_MODELS | WP820_MODELS
             else aiohttp.DummyCookieJar()
         ),
         auto_cleanup=False,
     )
     native_session = (
         async_create_clientsession(
-            hass, cookie_jar=aiohttp.DummyCookieJar(), auto_cleanup=False
+            hass,
+            cookie_jar=(
+                aiohttp.CookieJar(unsafe=True)
+                if entry.data[CONF_PRODUCT_MODEL] in WP820_MODELS
+                else aiohttp.DummyCookieJar()
+            ),
+            auto_cleanup=False,
         )
-        if entry.data[CONF_PRODUCT_MODEL] in GXV_MODELS
+        if entry.data[CONF_PRODUCT_MODEL] in GXV_MODELS | WP820_MODELS
         else None
     )
     coordinator = PhoneCoordinator(hass, entry, session, native_session)

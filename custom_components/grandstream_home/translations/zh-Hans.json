@@ -40,6 +40,7 @@
             "ucm_api_error": "PBX 返回意外 API 错误。请参阅 Home Assistant 日志中的操作及状态码。",
             "ucm_invalid_response": "PBX 返回无效或意外的 API 数据。请检查 API 端点和固件，并参阅 Home Assistant 日志。",
             "phone_invalid_auth": "话机身份验证失败。",
+            "phone_wp820_invalid_auth": "WP820 API 登录或硬件身份验证失败。请使用文档中的 gmiadmin 用户名和话机现有管理员密码。不会自动重试。",
             "phone_gxv_invalid_auth": "GXV34xx API 登录失败。仅在您授权管理员级访问时，使用文档中的 gmiadmin 用户名和话机现有管理员密码。受限 Web 用户可能无权访问 API。",
             "phone_locked": "话机账户已锁定，请等待解锁。",
             "phone_unsupported": "不兼容的话机型号。",
@@ -157,7 +158,7 @@
             },
             "phone_auth": {
                 "title": "Grandstream 话机",
-                "description": "GXV34xx：文档中的 API 用户名为 gmiadmin，请使用话机现有管理员密码。GXV3470 实测表明受限 Web 用户无法登录此 API。即使 Home Assistant 仅进行只读访问，该凭据仍拥有管理员权限；仅在您同意 Home Assistant 保存该凭据时注册，否则仅使用 UCM 设备清单。其他话机优先使用现有受限 user 账户，必要时在 UCM Zero Config 设置 End-user Password 并启用话机的用户 Web 访问。保持 HTTPS 启用，不要使用 UCM API 或 SIP 密码。注册不会修改密码或集中配置。",
+                "description": "GXV34xx 和 WP820：文档中的 API 用户名为 gmiadmin，请使用话机现有管理员密码。GXV3470 实测表明受限 Web 用户无法登录此 API。即使 Home Assistant 仅进行只读访问，该凭据仍拥有管理员权限；仅在您同意 Home Assistant 保存该凭据时注册，否则仅使用 UCM 设备清单。其他话机优先使用现有受限 user 账户，必要时在 UCM Zero Config 设置 End-user Password 并启用话机的用户 Web 访问。保持 HTTPS 启用，不要使用 UCM API 或 SIP 密码。注册不会修改密码或集中配置。",
                 "data": {
                     "host": "话机 IP 地址",
                     "username": "话机 Web 用户名",
@@ -167,7 +168,7 @@
                     "phone_fingerprint": "话机证书 SHA-256 指纹（可选）"
                 },
                 "data_description": {
-                    "password": "GXV34xx：gmiadmin 使用话机现有管理员密码。其他话机使用所选 Web 账户密码。重新配置且 IP、用户名和 TLS 设置不变时，可留空。",
+                    "password": "GXV34xx 和 WP820：gmiadmin 使用话机现有管理员密码。其他话机使用所选 Web 账户密码。重新配置且 IP、用户名和 TLS 设置不变时，可留空。",
                     "verify_ssl": "验证证书信任关系和主机名。独立验证的 SHA-256 指纹优先于常规 CA 验证，即使此开关已启用。只有在受信任的隔离网络且接受风险时才关闭验证。",
                     "phone_control": "关闭：仅监控。开启：允许 Home Assistant 修改受支持的显示和声音设置。",
                     "phone_fingerprint": "使用独立验证的证书指纹。证书变更后需重新配置。",

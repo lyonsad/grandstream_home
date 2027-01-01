@@ -40,6 +40,7 @@
             "ucm_api_error": "The PBX returned an unexpected API error. See Home Assistant logs for the action and numeric status.",
             "ucm_invalid_response": "The PBX returned invalid or unexpected API data. Check the API endpoint and firmware. See Home Assistant logs.",
             "phone_invalid_auth": "Handset rejected login or web access is disabled. Check the user account and password.",
+            "phone_wp820_invalid_auth": "WP820 API authentication or hardware identity verification failed. Use the documented gmiadmin username with the existing handset administrator password. No automatic retry.",
             "phone_gxv_invalid_auth": "GXV34xx API login failed. Try the documented gmiadmin identity with the existing handset administrator password only if you authorize administrator-backed access. A restricted web user may not have API access.",
             "phone_locked": "Handset account is locked. Wait for the lockout to clear before trying again.",
             "phone_unsupported": "This device did not report a compatible Grandstream handset model.",
@@ -161,7 +162,7 @@
             },
             "phone_auth": {
                 "title": "Grandstream handset",
-                "description": "GXV34xx: the documented API username is gmiadmin; use the handset administrator password. Testing on GXV3470 confirmed the restricted web user is not accepted by this API. This is administrator-level credential access even though Home Assistant only reads information. Enroll only if you accept storing that credential in Home Assistant; otherwise use UCM inventory alone. Other handsets: prefer the existing restricted user account. If needed, set End-user Password in UCM Zero Config and enable User Web Access on the handset. Keep HTTPS enabled. Never use UCM API or SIP credentials. Enrollment does not change passwords or provisioning.",
+                "description": "GXV34xx and WP820: the documented API username is gmiadmin; use the handset administrator password. Testing on GXV3470 confirmed the restricted web user is not accepted by this API. This is administrator-level credential access even though Home Assistant only reads information. Enroll only if you accept storing that credential in Home Assistant; otherwise use UCM inventory alone. Other handsets: prefer the existing restricted user account. If needed, set End-user Password in UCM Zero Config and enable User Web Access on the handset. Keep HTTPS enabled. Never use UCM API or SIP credentials. Enrollment does not change passwords or provisioning.",
                 "data": {
                     "host": "Handset IP address",
                     "username": "Handset web username",
@@ -171,11 +172,11 @@
                     "phone_fingerprint": "SHA-256 handset certificate fingerprint (optional)"
                 },
                 "data_description": {
-                    "password": "GXV34xx: existing handset administrator password for gmiadmin. Other models: the selected web account password. Leave blank on reconfigure only if IP, username and TLS settings are unchanged.",
+                    "password": "GXV34xx and WP820: existing handset administrator password for gmiadmin. Other models: the selected web account password. Leave blank on reconfigure only if IP, username and TLS settings are unchanged.",
                     "verify_ssl": "Verify certificate trust and hostname. An independently verified SHA-256 fingerprint overrides normal CA validation even when this switch is on. Only disable verification on a trusted, isolated network if you accept the risk.",
                     "phone_control": "Off = read-only monitoring. On = allow supported display and sound settings to be changed by Home Assistant.",
                     "phone_fingerprint": "Use a fingerprint obtained independently from the handset certificate. This pins the certificate instead of CA validation. A changed certificate requires reconfiguration.",
-                    "username": "GXV34xx defaults to gmiadmin (administrator-level API access). Other models default to the restricted user. No automatic fallback to admin."
+                    "username": "GXV34xx and WP820 default to gmiadmin (administrator-level API access). Other models default to the restricted user. No automatic fallback to admin."
                 }
             }
         }
