@@ -67,10 +67,20 @@ class PhoneMetric(PhoneEntity, SensorEntity):
         self._attr_native_unit_of_measurement = unit
         if diagnostic:
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
-        if key == "uptime":
+        if key in {"uptime", "api_response_ms", "user_space_used"}:
             self._attr_suggested_display_precision = 0
-        if key in {"battery", "wifi_signal"}:
+        if key in {"battery", "wifi_signal", "api_response_ms", "user_space_used"}:
             self._attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def extra_state_attributes(self):
+        if self.key == "uptime" and self.coordinator.legacy_status:
+            return {
+                "reported_precision": (self.coordinator.data or {}).get(
+                    "uptime_precision"
+                )
+            }
+        return None
 
     @property
     def native_value(self):
@@ -204,8 +214,17 @@ def local_slots(coordinator):
 
 
 def phone_sensors(coordinator):
-    result = []
-    if coordinator.gxv:
+    result = [
+        PhoneMetric(
+            coordinator,
+            "api_response_ms",
+            "API response time",
+            device_class=SensorDeviceClass.DURATION,
+            unit=UnitOfTime.MILLISECONDS,
+            diagnostic=True,
+        )
+    ]
+    if coordinator.gxv or coordinator.legacy_status:
         result.append(
             PhoneMetric(
                 coordinator,
@@ -216,6 +235,28 @@ def phone_sensors(coordinator):
                 diagnostic=True,
             )
         )
+    if coordinator.legacy_status:
+        result.extend(
+            [
+                PhoneMetric(
+                    coordinator,
+                    "user_space_used",
+                    "User storage used",
+                    unit=PERCENTAGE,
+                    diagnostic=True,
+                ),
+                PhoneMetric(
+                    coordinator, "database_status", "Database status", diagnostic=True
+                ),
+            ]
+        )
+    if coordinator.gxv:
+        for key, name in (
+            ("android_version", "Android version"),
+            ("cpe_version", "CPE version"),
+        ):
+            if (coordinator.data or {}).get(key) is not None:
+                result.append(PhoneMetric(coordinator, key, name, diagnostic=True))
     if coordinator.has_wifi:
         result.append(
             PhoneMetric(coordinator, "wifi_signal", "Wi-Fi signal", diagnostic=True)

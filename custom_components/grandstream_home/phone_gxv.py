@@ -78,6 +78,7 @@ class GXVClient:
         self.username, self._password = username, password
         self.verify_ssl, self.expected_mac = verify_ssl, expected_mac
         self.login_info = None
+        self.health_info: dict[str, str] = {}
         self.authenticated = False
 
     async def _get(self, endpoint: str, params=None, *, login=False):
@@ -140,7 +141,9 @@ class GXVClient:
         await self._get(
             "login", {"Username": self.username, "Secret": secret}, login=True
         )
-        response = await self._get("api-values.get", {"request": "68:vendor_name"})
+        response = await self._get(
+            "api-values.get", {"request": "68:vendor_name:hw_rev:and_rev:cpe_version"}
+        )
         body = response.get("body")
         if (
             response.get("response") != "success"
@@ -156,6 +159,16 @@ class GXVClient:
             raise CannotConnect("GXV firmware below required 1.0.5.35")
         # Account status is explicitly authenticated, unlike some public info.
         await self.async_get_accounts()
+        # Public firmware status keys checked against a physical GXV3470.
+        # Retain a narrow projection only; never expose account or network values.
+        for key, target in (
+            ("hw_rev", "hardware_revision"),
+            ("and_rev", "android_version"),
+            ("cpe_version", "cpe_version"),
+        ):
+            value = body.get(key)
+            if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9. _-]{1,32}", value):
+                self.health_info[target] = value
         self.login_info = LoginInfo(mac, version, None, False)
         self.authenticated = True
         return self.login_info

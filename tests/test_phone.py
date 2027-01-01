@@ -33,6 +33,8 @@ from custom_components.grandstream_home.phone_api import (
     LoginInfo,
     PermissionDenied,
     WriteRejected,
+    legacy_storage_percent,
+    legacy_uptime,
 )
 from custom_components.grandstream_home.phone_entities import (
     phone_binary_sensors,
@@ -67,6 +69,60 @@ ACCOUNTS = [
     {"id": 1, "sip_id": "1005", "sip_server": PBX, "reg": 1},
     {"id": 2, "sip_id": "21", "sip_server": "192.0.2.8", "reg": 0},
 ]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("20 day(s)", (1728000, "day")),
+        (" 4:48", (17280, "minute")),
+        ("0:00", (0, "minute")),
+        ("24:00", None),
+        ("4:60", None),
+        ("invalid", None),
+        (None, None),
+    ],
+)
+def test_legacy_uptime_physical_formats(raw, expected):
+    assert legacy_uptime(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("1%", 1),
+        ("0%", 0),
+        ("100%", 100),
+        ("101%", None),
+        ("0.01", None),
+        (1, None),
+        ("1 GB", None),
+        (None, None),
+    ],
+)
+def test_legacy_storage_physical_format(raw, expected):
+    assert legacy_storage_percent(raw) == expected
+
+
+@pytest.mark.asyncio
+async def test_legacy_health_routes_only_and_shape():
+    session, calls = session_responses(
+        *auth_response(),
+        {"date": "fixture", "time": "fixture", "uptime": "4:48"},
+        {"response": "success", "result": "1%"},
+        {"result": "normal"},
+        cookies_by_index={1: {"session-role": "role", "session-identity": "identity"}},
+    )
+    client = GrandstreamClient(session, PHONE, "user", "dummy", legacy_status=True)
+    await client.async_login()
+    assert await client.async_get_legacy_uptime() == (17280, "minute")
+    assert await client.async_get_legacy_storage() == 1
+    assert await client.async_get_legacy_database() == "normal"
+    assert [c[0] for c in calls[2:]] == [
+        ("GET", f"https://{PHONE}/cgi-bin/api-get_time"),
+        ("GET", f"https://{PHONE}/cgi-bin/api-get_user_space_info"),
+        ("GET", f"https://{PHONE}/cgi-bin/api-get_database_status"),
+    ]
 
 
 def test_inventory_is_projected_and_conflicts_rejected():
@@ -377,6 +433,14 @@ def fake_handset():
     api.async_get_values.return_value = {"334": "40", "8352": "5", ":unread_vm_2": "2"}
     api.async_get_line_status.return_value = [{"state": "idle", "number": "private"}]
     api.async_get_phone_status.return_value = "available"
+    api.async_get_legacy_uptime.return_value = (1728000, "day")
+    api.async_get_legacy_storage.return_value = 1
+    api.async_get_legacy_database.return_value = "normal"
+    api.health_info = {
+        "hardware_revision": "V1.2A",
+        "android_version": "14",
+        "cpe_version": "1.0.5.27",
+    }
     api.async_get_wifi_status.return_value = {
         "signal": 3,
         "connected": True,
@@ -475,6 +539,16 @@ async def test_unknown_model_poll_only_and_auth_stop(local_hass):
         api.async_get_wifi_status.assert_not_called()
         api.async_get_battery_status.assert_not_called()
         assert not any("voicemail" in e.name for e in phone_sensors(coordinator))
+        sensors = {e.key: e for e in phone_sensors(coordinator)}
+        assert sensors["uptime"].native_value == 1728000
+        assert sensors["uptime"].extra_state_attributes == {"reported_precision": "day"}
+        assert sensors["user_space_used"].native_value == 1
+        assert sensors["database_status"].native_value == "normal"
+        assert sensors["api_response_ms"].native_value >= 0
+        await coordinator._async_update_data()
+        api.async_get_legacy_uptime.assert_awaited_once()
+        api.async_get_legacy_storage.assert_awaited_once()
+        api.async_get_legacy_database.assert_awaited_once()
         api.async_get_accounts.side_effect = InvalidAuth("denied")
         with pytest.raises(ConfigEntryAuthFailed):
             await coordinator._async_update_data()

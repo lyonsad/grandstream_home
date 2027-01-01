@@ -37,7 +37,7 @@ tested PBX integration or a change to the upstream UCM pull request.
 ## Install the beta and enroll
 
 1. In HACS / Marketplace select Grandstream Home in the contributor's fork,
-   enable pre-releases, choose v1.0.3-beta.12, then restart HA. Retain your normal
+   enable pre-releases, choose v1.0.3-beta.13, then restart HA. Retain your normal
    backup and keep beta 4 available for rollback.
 2. Verify the existing UCM health, extensions, trunks and SNMP readings.
    Inspect **Zero Config phones** under the UCM device's diagnostics. Discovery
@@ -68,9 +68,9 @@ tested PBX integration or a change to the upstream UCM pull request.
    only after monitoring works. Some properties are unavailable depending on
    firmware and user permissions. Test a reversible setting such as brightness
    once and verify the actual phone. Zero Config may overwrite runtime settings
-   at its next provisioning; there are no UCM configuration writes in beta 12.
+   at its next provisioning; there are no UCM configuration writes in beta 13.
 
-## Handset web credentials (beta 12)
+## Handset web credentials (beta 13)
 
 Enrollment uses a single login form for existing handset web credentials.
 No password generation, administrator bootstrap, password-reset endpoint,
@@ -98,13 +98,22 @@ A physical WP825 admin login confirmed that the firmware issues
 the response body. Both cookies are required in subsequent read requests;
 using only the newer models' SID cookie was refused. The diagnostic confirmed
 successful account and phone status reads and a logout; no credentials or
-SIP values were retained. Beta 12 preserves just these two response cookies
+SIP values were retained. Beta 13 preserves just these two response cookies
 in the per-handset client, clears them on fresh login/logout and does not
 send them to another host. Restricted-user access remains to be tested.
-Beta 12 uses only the legacy status routes: no settings read, voicemail,
+Beta 13 uses only the legacy status routes: no settings read, voicemail,
 battery, Wi-Fi sensor or control is exposed until the corresponding API
-and response have been validated. Registration and phone status response formats were confirmed on
-the physical handset; Home Assistant enrollment remains to be tested.
+and response have been validated. Both physical WP825 handsets enrolled successfully using restricted user accounts.
+
+Beta 13 adds read-only uptime, user-partition utilization and database status.
+The firmware returns either whole days or hours:minutes for uptime; the sensor
+retains that precision as an attribute. Health reads run every five minutes.
+The WP825 battery and Wi-Fi status routes from the newer handset API returned
+404; these sensors remain intentionally absent. No PBX-owned entities are duplicated.
+All handsets expose API request response time. GXV3470 also reports hardware
+revision in device info, Android version and CPE version using the existing
+authenticated values API; its web UI system/interface endpoints denied the
+external API session and are not used.
 Do not switch to admin merely because the legacy endpoint is incompatible.
 
 ### Other supported handsets
@@ -196,7 +205,7 @@ On a segmented LAN, provision and test one handset at a time.
 Reconfigure UCM to turn off handset discovery. Remove or disable handset
 entries to stop polling; no device callbacks are installed. If you changed handset credentials manually, manage them through the UCM
 or handset configuration; removing an HA entry does not undo a password change.
-Beta 5 does not support SHA-256 pin enrollment; keep beta 12 or reconfigure
+Beta 5 does not support SHA-256 pin enrollment; keep beta 13 or reconfigure
 using the trusted certificate path before proceeding with a downgrade. Before downgrading to beta 4 remove the new phone
 entries (the older version does not recognize PHONE); existing UCM, GDS/GSC
 and NAS entries are untouched.

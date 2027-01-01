@@ -290,6 +290,8 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self.has_battery = not self.legacy_status and self.model.startswith("WP")
         self.has_voicemail = not (self.gxv or self.legacy_status)
+        self._legacy_health: dict[str, Any] = {}
+        self._legacy_health_checked: float | None = None
         self.accounts = []
         self.pbx_id = None
         self.managed_slots = set()
@@ -310,6 +312,8 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             sw_version=self.api.login_info.firmware if self.api.login_info else None,
             configuration_url=base_url(self.entry.data[CONF_HOST]),
         )
+        if self.gxv and isinstance(self.api.health_info, dict):
+            fields["hw_version"] = self.api.health_info.get("hardware_revision")
         if parent and parent.unique_id:
             # Modern Home Assistant's via_device_id takes an actual device id.
             from homeassistant.helpers import device_registry as dr
@@ -363,14 +367,25 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _poll(self) -> dict[str, Any]:
         # Probe required settings to establish connectivity. No generic reads
         # of SIP passwords or subscriber details are exposed.
+        started = monotonic()
         accounts = safe_accounts(await self.api.async_get_accounts())
+        response_ms = round((monotonic() - started) * 1000)
         slots = [a["id"] for a in accounts]
         if self.gxv:
             result = {
                 "settings": {},
                 "uptime": await self.api.async_get_uptime(),
+                "api_response_ms": response_ms,
                 "accounts": {a["id"]: {"registered": a.get("reg")} for a in accounts},
             }
+            if isinstance(self.api.health_info, dict):
+                result.update(
+                    {
+                        key: self.api.health_info[key]
+                        for key in ("android_version", "cpe_version")
+                        if key in self.api.health_info
+                    }
+                )
             if not slots or not set(slots).issubset(self.managed_slots):
                 status = await self.api.async_get_phone_status()
                 result["call_state"] = {
@@ -383,6 +398,7 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         keys.extend(f":unread_vm_{n}" for n in slots if n not in self.managed_slots)
         values = {} if self.legacy_status else await self.api.async_get_values(keys)
         result = {
+            "api_response_ms": response_ms,
             "settings": {
                 k: v
                 for k, v in values.items()
@@ -398,6 +414,27 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 for a in accounts
             },
         }
+        if self.legacy_status:
+            # Health reads are separate from essential telephony status, sampled
+            # once per five minutes to avoid unnecessary wireless wakeups.
+            now = monotonic()
+            if (
+                self._legacy_health_checked is None
+                or now - self._legacy_health_checked >= 300
+            ):
+                uptime = await self._optional(self.api.async_get_legacy_uptime)
+                self._legacy_health = {
+                    "uptime": uptime[0] if uptime else None,
+                    "uptime_precision": uptime[1] if uptime else None,
+                    "user_space_used": await self._optional(
+                        self.api.async_get_legacy_storage
+                    ),
+                    "database_status": await self._optional(
+                        self.api.async_get_legacy_database
+                    ),
+                }
+                self._legacy_health_checked = now
+            result.update(self._legacy_health)
         # Physical call status is useful for standalone/mixed-account phones;
         # a fully UCM-managed phone uses authoritative PBX telephony entities.
         if not slots or not set(slots).issubset(self.managed_slots):

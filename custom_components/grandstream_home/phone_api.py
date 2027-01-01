@@ -460,6 +460,39 @@ class GrandstreamClient:
             payload = await self._authed("GET", "/cgi-bin/api-get_accounts")
         return _success_body(payload, list)
 
+    async def async_get_legacy_uptime(self) -> tuple[int, str] | None:
+        """WP825 reports whole days or hours:minutes, not exact seconds."""
+        if not self._legacy_status:
+            raise CannotConnect("Legacy handset uptime is not supported")
+        payload = await self._authed("GET", "/cgi-bin/api-get_time")
+        return (
+            legacy_uptime(payload.get("uptime")) if isinstance(payload, dict) else None
+        )
+
+    async def async_get_legacy_storage(self) -> int | None:
+        """Read only the percentage used in the handset user partition."""
+        if not self._legacy_status:
+            raise CannotConnect("Legacy handset storage is not supported")
+        payload = await self._authed("GET", "/cgi-bin/api-get_user_space_info")
+        if not isinstance(payload, dict) or payload.get("response") == "error":
+            return None
+        return legacy_storage_percent(payload.get("result"))
+
+    async def async_get_legacy_database(self) -> str | None:
+        """Read database state; never repair, clear or download anything."""
+        if not self._legacy_status:
+            raise CannotConnect("Legacy handset database is not supported")
+        payload = await self._authed("GET", "/cgi-bin/api-get_database_status")
+        if not isinstance(payload, dict):
+            return None
+        status = payload.get("result")
+        return (
+            status.lower()
+            if isinstance(status, str)
+            and status.lower() in {"normal", "abnormal", "error", "failed"}
+            else None
+        )
+
     # ---- transport -------------------------------------------------------- #
 
     async def _authed(
@@ -689,3 +722,26 @@ def _login_error(result: Any) -> GrandstreamError:
         if body == "user is not allow":
             return InvalidAuth("web access is disabled for this user")
     return CannotConnect("login failed")
+
+
+def legacy_uptime(value: Any) -> tuple[int, str] | None:
+    """Parse only the WP825 formats observed on physical devices."""
+    if not isinstance(value, str):
+        return None
+    day = re.fullmatch(r"\s*(\d{1,5})\s+day(?:s|\(s\))?\s*", value, re.I)
+    if day:
+        return int(day[1]) * 86400, "day"
+    hm = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*", value)
+    if hm and int(hm[1]) < 24 and int(hm[2]) < 60:
+        return int(hm[1]) * 3600 + int(hm[2]) * 60, "minute"
+    return None
+
+
+def legacy_storage_percent(value: Any) -> int | None:
+    """Accept the observed percent string; never assume bytes or ratio."""
+    if not isinstance(value, str):
+        return None
+    match = re.fullmatch(r"\s*(\d{1,3})\s*%\s*", value)
+    if match and int(match[1]) <= 100:
+        return int(match[1])
+    return None
