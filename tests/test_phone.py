@@ -2,6 +2,7 @@
 
 import hashlib
 import ssl
+from http.cookies import SimpleCookie
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -125,7 +126,7 @@ def test_accounts_ownership_exact_server_and_extension():
     ]
 
 
-def session_responses(*data):
+def session_responses(*data, cookies_by_index=None):
     session = MagicMock()
     calls = []
 
@@ -138,6 +139,9 @@ def session_responses(*data):
             return_value=row[1] if isinstance(row, tuple) else row
         )
         response.read = AsyncMock(return_value=b"ok")
+        response.cookies = SimpleCookie(
+            (cookies_by_index or {}).get(len(calls) - 1, {})
+        )
         ctx = MagicMock()
         ctx.__aenter__ = AsyncMock(return_value=response)
         ctx.__aexit__ = AsyncMock(return_value=False)
@@ -181,6 +185,14 @@ async def test_wp825_legacy_form_account_read_and_no_settings():
         *auth_response(),
         {"response": "success", "body": ACCOUNTS},
         {"response": "success", "body": "available"},
+        {"response": "success", "body": "ok"},
+        cookies_by_index={
+            1: {
+                "session-role": "role-token",
+                "session-identity": "identity-token",
+                "unrelated": "ignored",
+            }
+        },
     )
     client = GrandstreamClient(
         session, PHONE, "user", "dummy", expected_mac=MAC, legacy_status=True
@@ -189,13 +201,54 @@ async def test_wp825_legacy_form_account_read_and_no_settings():
     assert await client.async_get_accounts() == ACCOUNTS
     assert calls[2][0] == ("POST", f"https://{PHONE}/cgi-bin/api-get_accounts")
     assert calls[2][1]["data"] == {"registered": "true", "sid": "synthetic"}
-    assert calls[2][1]["headers"]["Cookie"] == "sid=synthetic"
+    assert calls[2][1]["headers"]["Cookie"] == (
+        "session-role=role-token; session-identity=identity-token; sid=synthetic"
+    )
+    assert "Cookie" not in calls[0][1]["headers"]
+    assert "Cookie" not in calls[1][1]["headers"]
     assert await client.async_get_phone_status() == "available"
     with pytest.raises(CannotConnect):
         await client.async_get_values(["334"])
     with pytest.raises(PermissionDenied):
         await client.async_set_values({"334": "40"})
     assert len(calls) == 4
+    await client.async_logout()
+    assert calls[4][1]["data"] == {"sid": "synthetic"}
+    assert not client._legacy_cookies
+
+
+@pytest.mark.asyncio
+async def test_wp825_missing_session_cookies_fails_before_reads():
+    session, calls = session_responses(
+        *auth_response(), cookies_by_index={1: {"session-role": "role-token"}}
+    )
+    client = GrandstreamClient(session, PHONE, "user", "dummy", legacy_status=True)
+    with pytest.raises(CannotConnect, match="both session cookies"):
+        await client.async_login()
+    assert len(calls) == 2
+    assert not client._legacy_cookies
+
+
+@pytest.mark.asyncio
+async def test_wp825_relogin_replaces_cookies_and_never_sends_old_to_challenge():
+    session, calls = session_responses(
+        *auth_response(),
+        (401, {}),
+        *auth_response(),
+        {"response": "success", "body": ACCOUNTS},
+        cookies_by_index={
+            1: {"session-role": "old-role", "session-identity": "old-ID"},
+            4: {"session-role": "new-role", "session-identity": "new-ID"},
+        },
+    )
+    client = GrandstreamClient(session, PHONE, "admin", "dummy", legacy_status=True)
+    await client.async_login()
+    assert await client.async_get_accounts() == ACCOUNTS
+    assert "old-ID" in calls[2][1]["headers"]["Cookie"]
+    assert "Cookie" not in calls[3][1]["headers"]
+    assert "Cookie" not in calls[4][1]["headers"]
+    assert "new-ID" in calls[5][1]["headers"]["Cookie"]
+    assert "old-ID" not in calls[5][1]["headers"]["Cookie"]
 
 
 @pytest.mark.asyncio

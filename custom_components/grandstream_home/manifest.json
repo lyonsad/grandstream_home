@@ -20,7 +20,7 @@
     "grandstream-home-api>=0.1.7",
     "pysnmp>=7.1.27,<8"
   ],
-  "version": "1.0.3-beta.11",
+  "version": "1.0.3-beta.12",
   "zeroconf": [
     {
       "type": "_https._tcp.local.",

@@ -10,7 +10,7 @@ the handset's own web UI (firmware 1.0.3.35) and verified against a WP826:
   (``sid``). The handset locks the account after five failed logins, so a
   rejected password is never retried here.
 * Form POSTs are refused (bare HTML 403) without a same-origin ``Referer``.
-* Only the ``sid`` cookie is needed on later requests. It is sent explicitly,
+* On WP8x6, only the ``sid`` cookie is needed on later requests. It is sent explicitly,
   so the client works on Home Assistant's shared session.
 * Settings are read with ``GET /cgi-bin/config_get?pvalues=...`` and written
   with ``PUT /cgi-bin/config_update``. Keys are P-numbers without the ``P``
@@ -44,6 +44,7 @@ import re
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from http.cookies import Morsel
 from typing import Any
 
 import aiohttp
@@ -58,6 +59,7 @@ ROLE_USER = "user"
 
 # Older GWT-based WP825 firmware uses form POST status calls, not WP8x6 GET.
 LEGACY_STATUS_MODELS = frozenset({"WP825"})
+_LEGACY_SESSION_COOKIES = ("session-role", "session-identity")
 
 _WRONG_PASSWORD = re.compile(r"^wrong(\d*)$")
 
@@ -239,6 +241,7 @@ class GrandstreamClient:
         self._verify_ssl = verify_ssl
         self._expected_mac = expected_mac
         self._legacy_status = legacy_status
+        self._legacy_cookies: dict[str, str] = {}
         self._host = host
         self._base = base_url(host)
         self._username = username
@@ -279,6 +282,7 @@ class GrandstreamClient:
 
     async def _login(self) -> LoginInfo:
         self._sid = None
+        self._legacy_cookies.clear()
         challenge = await self._request(
             "POST", "/cgi-bin/access", form={"access": _sha256(self._username)}
         )
@@ -305,8 +309,16 @@ class GrandstreamClient:
         ):
             raise _login_error(result)
 
+        if self._legacy_status and not all(
+            name in self._legacy_cookies for name in _LEGACY_SESSION_COOKIES
+        ):
+            self._legacy_cookies.clear()
+            raise CannotConnect(
+                "Legacy handset login did not return both session cookies"
+            )
         sid = str(body.get("sid") or "")
         if not sid:
+            self._legacy_cookies.clear()
             raise CannotConnect("login succeeded without a session id")
         self._sid = sid
         self._logged_in_at = self._clock()
@@ -322,19 +334,27 @@ class GrandstreamClient:
             and normalize_mac(self._login_info.mac) != self._expected_mac
         ):
             self._sid = None
+            self._legacy_cookies.clear()
             raise InvalidAuth("handset identity changed")
         return self._login_info
 
     async def async_logout(self) -> None:
         """End the session. Best effort: a dead session expires on its own."""
         if self._sid is None:
+            self._legacy_cookies.clear()
             return
         try:
-            await self._request("POST", "/cgi-bin/dologout", form={}, retry=False)
+            await self._request(
+                "POST",
+                "/cgi-bin/dologout",
+                form={"sid": self._sid} if self._legacy_status else {},
+                retry=False,
+            )
         except (GrandstreamError, _SessionExpired):
             _LOGGER.debug("Handset logout failed")
         finally:
             self._sid = None
+            self._legacy_cookies.clear()
 
     # ---- settings --------------------------------------------------------- #
 
@@ -550,7 +570,20 @@ class GrandstreamClient:
             "Referer": f"{self._base}/",
         }
         if self._sid:
-            headers["Cookie"] = f"sid={self._sid}"
+            if self._legacy_status:
+                # The physical WP825 login returns both session
+                # cookies. Its browser replays them; sid alone yields 401.
+                # Preserve only these scoped cookies in this single-host client,
+                # never in HA's shared cookie jar, and never log their values.
+                headers["Cookie"] = "; ".join(
+                    f"{name}={value}"
+                    for name, value in {
+                        **self._legacy_cookies,
+                        "sid": self._sid,
+                    }.items()
+                )
+            else:
+                headers["Cookie"] = f"sid={self._sid}"
         kwargs: dict[str, Any] = {
             "headers": headers,
             "ssl": self._verify_ssl,
@@ -578,6 +611,20 @@ class GrandstreamClient:
                     if resp.status != 200:
                         raise CannotConnect(f"{method} {path}: HTTP {resp.status}")
                     payload = await resp.json(content_type=None)
+                    if (
+                        self._legacy_status
+                        and path == "/cgi-bin/dologin"
+                        and isinstance(payload, dict)
+                        and payload.get("response") == "success"
+                    ):
+                        # aiohttp parses Set-Cookie even with DummyCookieJar.
+                        # Keep coded_value (quoted/escaped when needed).
+                        self._legacy_cookies = {
+                            name: morsel.coded_value
+                            for name in _LEGACY_SESSION_COOKIES
+                            if isinstance(morsel := resp.cookies.get(name), Morsel)
+                            and morsel.value
+                        }
             except aiohttp.ServerFingerprintMismatch:
                 raise HandsetFingerprintMismatch() from None
             except aiohttp.ClientConnectorCertificateError:
