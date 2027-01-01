@@ -14,7 +14,12 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTime
+from homeassistant.const import (
+    PERCENTAGE,
+    SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
+    EntityCategory,
+    UnitOfTime,
+)
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -67,9 +72,15 @@ class PhoneMetric(PhoneEntity, SensorEntity):
         self._attr_native_unit_of_measurement = unit
         if diagnostic:
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
-        if key in {"uptime", "api_response_ms", "user_space_used"}:
+        if key in {"uptime", "api_response_ms", "user_space_used", "wifi_rssi"}:
             self._attr_suggested_display_precision = 0
-        if key in {"battery", "wifi_signal", "api_response_ms", "user_space_used"}:
+        if key in {
+            "battery",
+            "wifi_signal",
+            "api_response_ms",
+            "user_space_used",
+            "wifi_rssi",
+        }:
             self._attr_state_class = SensorStateClass.MEASUREMENT
 
     @property
@@ -80,6 +91,8 @@ class PhoneMetric(PhoneEntity, SensorEntity):
                     "uptime_precision"
                 )
             }
+        if self.key == "wifi_rssi":
+            return (self.coordinator.data or {}).get("wifi_details", {})
         return None
 
     @property
@@ -254,9 +267,24 @@ def phone_sensors(coordinator):
         for key, name in (
             ("android_version", "Android version"),
             ("cpe_version", "CPE version"),
+            ("boot_version", "Boot version"),
+            ("kernel_version", "Kernel version"),
+            ("security_version", "Security version"),
+            ("network_connection", "Network connection"),
         ):
             if (coordinator.data or {}).get(key) is not None:
                 result.append(PhoneMetric(coordinator, key, name, diagnostic=True))
+        if (coordinator.data or {}).get("wifi_rssi") is not None:
+            result.append(
+                PhoneMetric(
+                    coordinator,
+                    "wifi_rssi",
+                    "Wi-Fi signal",
+                    device_class=SensorDeviceClass.SIGNAL_STRENGTH,
+                    unit=SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
+                    diagnostic=True,
+                )
+            )
     if coordinator.has_wifi:
         result.append(
             PhoneMetric(coordinator, "wifi_signal", "Wi-Fi signal", diagnostic=True)

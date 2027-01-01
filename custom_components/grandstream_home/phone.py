@@ -235,7 +235,11 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """One session and write lock per physical handset, no webhook side effects."""
 
     def __init__(
-        self, hass: HomeAssistant, entry: ConfigEntry, session: aiohttp.ClientSession
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        session: aiohttp.ClientSession,
+        native_session: aiohttp.ClientSession | None = None,
     ):
         super().__init__(
             hass,
@@ -246,6 +250,7 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self.entry = entry
         self.session = session
+        self.native_session = native_session
         self.model = entry.data[CONF_PRODUCT_MODEL]
         self.mac = entry.data[CONF_PHONE_MAC]
         self.gxv = self.model in GXV_MODELS
@@ -264,6 +269,7 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
                 verify_ssl=self.tls,
                 expected_mac=self.mac,
+                native_session=native_session,
             )
             if self.gxv
             else GrandstreamClient(
@@ -290,6 +296,8 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self.has_battery = not self.legacy_status and self.model.startswith("WP")
         self.has_voicemail = not (self.gxv or self.legacy_status)
+        self._native_health: dict[str, Any] = {}
+        self._native_health_checked: float | None = None
         self._legacy_health: dict[str, Any] = {}
         self._legacy_health_checked: float | None = None
         self.accounts = []
@@ -386,6 +394,17 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         if key in self.api.health_info
                     }
                 )
+            # Separate native web health is enabled by default for GXV admin
+            # enrollment. Its failure must never take down external API status.
+            now = monotonic()
+            if (
+                self._native_health_checked is None
+                or now - self._native_health_checked >= 300
+            ):
+                native = await self.api.async_get_native_health()
+                self._native_health = native if isinstance(native, dict) else {}
+                self._native_health_checked = now
+            result.update(self._native_health)
             if not slots or not set(slots).issubset(self.managed_slots):
                 status = await self.api.async_get_phone_status()
                 result["call_state"] = {
@@ -533,6 +552,11 @@ class PhoneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 await self.api.async_logout()
             finally:
                 await self.session.close()
+                if (
+                    self.native_session is not None
+                    and self.native_session is not self.session
+                ):
+                    await self.native_session.close()
 
 
 async def async_setup_phone(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -545,7 +569,14 @@ async def async_setup_phone(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ),
         auto_cleanup=False,
     )
-    coordinator = PhoneCoordinator(hass, entry, session)
+    native_session = (
+        async_create_clientsession(
+            hass, cookie_jar=aiohttp.DummyCookieJar(), auto_cleanup=False
+        )
+        if entry.data[CONF_PRODUCT_MODEL] in GXV_MODELS
+        else None
+    )
+    coordinator = PhoneCoordinator(hass, entry, session, native_session)
     try:
         await coordinator.async_config_entry_first_refresh()
         entry.runtime_data = {"phone": coordinator}

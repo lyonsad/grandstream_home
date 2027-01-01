@@ -37,7 +37,7 @@ tested PBX integration or a change to the upstream UCM pull request.
 ## Install the beta and enroll
 
 1. In HACS / Marketplace select Grandstream Home in the contributor's fork,
-   enable pre-releases, choose v1.0.3-beta.13, then restart HA. Retain your normal
+   enable pre-releases, choose v1.0.3-beta.14, then restart HA. Retain your normal
    backup and keep beta 4 available for rollback.
 2. Verify the existing UCM health, extensions, trunks and SNMP readings.
    Inspect **Zero Config phones** under the UCM device's diagnostics. Discovery
@@ -68,9 +68,9 @@ tested PBX integration or a change to the upstream UCM pull request.
    only after monitoring works. Some properties are unavailable depending on
    firmware and user permissions. Test a reversible setting such as brightness
    once and verify the actual phone. Zero Config may overwrite runtime settings
-   at its next provisioning; there are no UCM configuration writes in beta 13.
+   at its next provisioning; there are no UCM configuration writes in beta 14.
 
-## Handset web credentials (beta 13)
+## Handset web credentials (beta 14)
 
 Enrollment uses a single login form for existing handset web credentials.
 No password generation, administrator bootstrap, password-reset endpoint,
@@ -86,7 +86,7 @@ that every GXV34xx firmware behaves identically. The default is therefore
 `gmiadmin` for GXV34xx. Its stored credential is administrator-level, not a
 read-only role. The adapter restricts its requests to read-only endpoints;
 there is no automatic escalation or fallback. The [vendor API guide](https://documentation.grandstream.com/knowledge-base/gxv34xx-web-api-user-guide/)
-documents the identity. Physical Home Assistant enrollment subsequently succeeded with certificate verification disabled. Ongoing polling and certificate-pin enrollment still require physical validation.
+documents the identity. Physical Home Assistant enrollment subsequently succeeded with certificate verification disabled. Ongoing polling is validated with certificate verification disabled; certificate-pin enrollment still requires physical validation.
 
 ### WP825 (legacy web API)
 
@@ -100,7 +100,7 @@ using only the newer models' SID cookie was refused. The diagnostic confirmed
 successful account and phone status reads and a logout; no credentials or
 SIP values were retained. Beta 13 preserves just these two response cookies
 in the per-handset client, clears them on fresh login/logout and does not
-send them to another host. Restricted-user access remains to be tested.
+send them to another host. Both physical WP825 handsets also enrolled successfully with restricted user accounts.
 Beta 13 uses only the legacy status routes: no settings read, voicemail,
 battery, Wi-Fi sensor or control is exposed until the corresponding API
 and response have been validated. Both physical WP825 handsets enrolled successfully using restricted user accounts.
@@ -112,8 +112,27 @@ The WP825 battery and Wi-Fi status routes from the newer handset API returned
 404; these sensors remain intentionally absent. No PBX-owned entities are duplicated.
 All handsets expose API request response time. GXV3470 also reports hardware
 revision in device info, Android version and CPE version using the existing
-authenticated values API; its web UI system/interface endpoints denied the
-external API session and are not used.
+authenticated values API. Beta 14 adds the GXV native web status API using a
+separate bearer-token session, with the already-enrolled administrator
+credential (no additional configuration checkbox). On physical GXV3470
+firmware 1.0.5.47 the browser's normal nonce/PBKDF2-HMAC login succeeded
+from Home Assistant with a numeric `isWakeup: 0` (a JSON boolean was rejected).
+Only `/api/status/network` and `/api/status/system` are polled, every five
+minutes. The network response supplies actual RSSI in dBm, connection type,
+channel, reported frequency and channel width; system supplies boot, kernel and
+security versions. Host, wireless names, BSSIDs, tokens and other identifying
+information are not exposed by these sensors. A native-session failure does not
+invalidate the primary API; a rejected native login is not retried until reload,
+and a replaced native session waits 15 minutes. No automatic switch to an
+administrator account for restricted-user enrollments.
+The native status interface endpoint returned HTTP 500 and the port-status
+endpoint HTTP 400; neither is used. RAM/CPU/storage metrics aren't exposed by
+the verified GXV system endpoint. GXV is mains-powered; no battery sensor.
+For WP825, the older `api-get_system_status` returns process names and virtual
+memory sizes, not battery or Wi-Fi readings; battery, charging state and RSSI
+are visible locally on the phone but have no verified HTTP status endpoint.
+The newer WP826-style battery and Wi-Fi endpoints returned HTTP 404 on tested
+WP825 firmware. No unsupported or fabricated telemetry is created.
 Do not switch to admin merely because the legacy endpoint is incompatible.
 
 ### Other supported handsets
@@ -170,7 +189,7 @@ that referenced a genuinely deleted extension.
 | Models | Beta 10 support | Evidence |
 | --- | --- | --- |
 | WP826, GRP2602P, GRP2612P | Polling, opt-in display and sound controls | Reference project tested its own implementation; this port tested with synthetic API fixtures only |
-| GXV3450/3470/3480 firmware 1.0.5.35+ | Experimental documented read-only HTTPS API: uptime, firmware, account status, standalone phone status | Vendor API documentation and synthetic responses; physical GXV3470 API authentication and reads confirmed via local diagnostic; HA enrollment confirmed; ongoing polling not yet validated |
+| GXV3450/3470/3480 firmware 1.0.5.35+ | Experimental documented read-only HTTPS API: uptime, firmware, account status, standalone phone status | Vendor API documentation and synthetic responses; physical GXV3470 API authentication and reads confirmed via local diagnostic; HA enrollment and polling confirmed; GXV3470 native network and firmware metrics verified from HA |
 | WP825 and other models with a matching WP8x6-style API | Experimental read-only monitoring; no settings-control writes | Two physical WP825 model probes verified; firmware omits vendor_name. Known UCM-discovered WP825 identity may proceed to authenticated MAC validation; restricted account reads still need live testing |
 | WP820, older GXV, GHP and other models without compatible API | UCM inventory; direct enrollment may fail safely | Model-specific adapters need separate validation |
 

@@ -1,6 +1,7 @@
 """Synthetic handset tests; no household data or network requests."""
 
 import hashlib
+import json
 import ssl
 from http.cookies import SimpleCookie
 from types import SimpleNamespace
@@ -44,6 +45,8 @@ from custom_components.grandstream_home.phone_entities import (
 from custom_components.grandstream_home.phone_gxv import (
     GXVClient,
     gxv_secret,
+    native_network_metrics,
+    native_system_metrics,
     uptime_seconds,
 )
 from custom_components.grandstream_home.phone_inventory import (
@@ -339,6 +342,170 @@ async def test_write_readback_and_no_replay():
     assert len(calls) == 3
 
 
+def test_gxv_network_metrics_use_real_dbm_and_redact_identifiers():
+    assert native_network_metrics(
+        {
+            "ethstatus": "0",
+            "wifistatus": "1",
+            "mac": "00:00:00:00:00:01",
+            "wifi": {
+                "sq": "-61",
+                "bandwidth": "80",
+                "frequency": "5745",
+                "channel": "149",
+                "ssid": "private",
+                "bssid": "00:00:00:00:00:02",
+            },
+        }
+    ) == {
+        "network_connection": "Wi-Fi",
+        "wifi_rssi": -61,
+        "wifi_details": {
+            "channel": 149,
+            "frequency_mhz": 5745,
+            "channel_width_mhz": 80,
+        },
+    }
+    assert native_network_metrics(
+        {"ethstatus": "1", "wifistatus": "0", "wifi": {"sq": "-61"}}
+    ) == {"network_connection": "Ethernet"}
+    assert native_network_metrics(
+        {"ethstatus": "0", "wifistatus": "1", "wifi": {"sq": "0"}}
+    ) == {"network_connection": "Wi-Fi"}
+    assert native_network_metrics({"wifi": {"sq": "-61"}}) == {}
+    assert native_network_metrics(None) == {}
+    assert native_system_metrics(
+        {
+            "boot_rev": "1.0.5.33",
+            "kernel_rev": "1.0.5.47",
+            "security_version": "GS007.001.007",
+            "dev_sn": "private",
+        }
+    ) == {
+        "boot_version": "1.0.5.33",
+        "kernel_version": "1.0.5.47",
+        "security_version": "GS007.001.007",
+    }
+
+
+@pytest.mark.asyncio
+async def test_gxv_native_login_exact_payload_and_token_reuse():
+    basic = {
+        "statusCode": 200,
+        "data": {"product": "GXV3470", "mac": "00:0B:82:12:34:56"},
+    }
+    nonce = {"statusCode": 200, "data": {"nonce": "0" * 32, "rand": "1234567890abcdef"}}
+    login = (
+        201,
+        {
+            "statusCode": 200,
+            "data": {"token": "synthetic.jwt.token.fixture", "needChange": 0},
+        },
+    )
+    network = {
+        "statusCode": 200,
+        "data": {"ethstatus": "0", "wifistatus": "1", "wifi": {"sq": "-61"}},
+    }
+    system = {"statusCode": 200, "data": {"boot_rev": "1.0.5.33"}}
+    native, calls = session_responses(
+        basic, nonce, login, network, system, network, system, (401, {})
+    )
+    external, external_calls = session_responses()
+    client = GXVClient(
+        external,
+        PHONE,
+        "gmiadmin",
+        "dummy",
+        verify_ssl=True,
+        expected_mac=MAC,
+        native_session=native,
+    )
+    client.authenticated = True
+    assert await client.async_get_native_health() == {
+        "network_connection": "Wi-Fi",
+        "wifi_rssi": -61,
+        "wifi_details": {},
+        "boot_version": "1.0.5.33",
+    }
+    assert len(calls) == 5
+    data = json.loads(calls[2][1]["data"])
+    assert type(data["isWakeup"]) is int and data["isWakeup"] == 0
+    assert len(calls[2][1]["data"]) == 111
+    assert data["password"] == gxv_secret(
+        "admin",
+        "dummy",
+        nonce["data"]["nonce"],
+        nonce["data"]["rand"],
+        basic["data"]["mac"],
+    )
+    assert all(c[1]["allow_redirects"] is False and c[1]["ssl"] is True for c in calls)
+    assert "Authorization" not in calls[2][1]["headers"]
+    assert (
+        calls[3][1]["headers"]["Authorization"] == "Bearer synthetic.jwt.token.fixture"
+    )
+    await client.async_get_native_health()
+    assert len(calls) == 7
+    assert await client.async_get_native_health() == {}
+    assert await client.async_get_native_health() == {}
+    assert len(calls) == 8
+    assert not external_calls and client.authenticated
+    with pytest.raises(ValueError):
+        await client._native_request("POST", "/api/wifi/switch")
+
+
+@pytest.mark.asyncio
+async def test_gxv_native_rejected_login_never_retried_or_external_affected():
+    native, calls = session_responses(
+        {"statusCode": 200, "data": {"product": "GXV3470", "mac": "00:0B:82:12:34:56"}},
+        {"statusCode": 200, "data": {"nonce": "0" * 32, "rand": "1234567890abcdef"}},
+        (400, {}),
+    )
+    client = GXVClient(
+        MagicMock(),
+        PHONE,
+        "gmiadmin",
+        "dummy",
+        verify_ssl=True,
+        expected_mac=MAC,
+        native_session=native,
+    )
+    client.authenticated = True
+    assert await client.async_get_native_health() == {}
+    assert await client.async_get_native_health() == {}
+    assert len(calls) == 3 and client.authenticated
+
+
+@pytest.mark.asyncio
+async def test_gxv_native_identity_mismatch_or_restricted_role_no_login():
+    native, calls = session_responses(
+        {"statusCode": 200, "data": {"product": "GXV3470", "mac": "00:0B:82:12:34:57"}}
+    )
+    client = GXVClient(
+        MagicMock(),
+        PHONE,
+        "gmiadmin",
+        "dummy",
+        verify_ssl=True,
+        expected_mac=MAC,
+        native_session=native,
+    )
+    client.authenticated = True
+    assert await client.async_get_native_health() == {}
+    assert len(calls) == 1
+    client = GXVClient(
+        MagicMock(),
+        PHONE,
+        "user",
+        "dummy",
+        verify_ssl=True,
+        expected_mac=MAC,
+        native_session=native,
+    )
+    client.authenticated = True
+    assert await client.async_get_native_health() == {}
+    assert len(calls) == 1
+
+
 @pytest.mark.asyncio
 async def test_gxv_documented_api_no_provisioning():
     challenge = {"mac": "00:0B:82:12:34:56", "realm": "fixture", "rand": "00112233"}
@@ -441,6 +608,12 @@ def fake_handset():
         "android_version": "14",
         "cpe_version": "1.0.5.27",
     }
+    api.async_get_native_health.return_value = {
+        "network_connection": "Wi-Fi",
+        "wifi_rssi": -61,
+        "wifi_details": {"channel": 149},
+        "boot_version": "1.0.5.33",
+    }
     api.async_get_wifi_status.return_value = {
         "signal": 3,
         "connected": True,
@@ -463,6 +636,29 @@ async def test_handset_diagnostics_no_redundant_connection_label(local_hass):
         assert connected.unique_id == f"{entry.unique_id}_connected"
         assert uptime.suggested_display_precision == 0
         assert uptime.unique_id == f"{entry.unique_id}_uptime"
+        assert not any(e.key == "wifi_rssi" for e in phone_sensors(coordinator))
+        coordinator.data = native_network_metrics(
+            {
+                "ethstatus": "0",
+                "wifistatus": "1",
+                "wifi": {
+                    "sq": "-61",
+                    "channel": "149",
+                    "frequency": "5745",
+                    "bandwidth": "80",
+                },
+            }
+        )
+        metrics = {e.key: e for e in phone_sensors(coordinator)}
+        assert metrics["wifi_rssi"].native_value == -61
+        assert metrics["wifi_rssi"].native_unit_of_measurement == "dBm"
+        assert metrics["wifi_rssi"].extra_state_attributes == {
+            "channel": 149,
+            "frequency_mhz": 5745,
+            "channel_width_mhz": 80,
+        }
+        assert metrics["network_connection"].native_value == "Wi-Fi"
+        assert not any(e.key == "battery" for e in metrics.values())
 
 
 @pytest.mark.asyncio
